@@ -1,0 +1,3119 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>員工教育訓練簽到與測驗系統</title>
+    <!-- 引入 Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- 引入 SheetJS 支援 Excel (.xlsx/.xls/.csv) 檔案讀取 -->
+    <script src="https://cdn.sheetjs.com/xlsx-0.20.1/package/dist/xlsx.full.min.js"></script>
+    <!-- 引入 QRCodeJS 產生標準可掃描 QR Code -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
+    <!-- 引入 Google Fonts: Noto Sans TC 與 Inter -->
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Noto+Sans+TC:wght@400;500;600;700&display=swap" rel="stylesheet">
+    <!-- 設定柔和護眼色票：暖色奶茶底色 (#F5F1EA) + 莫蘭迪藍綠主色 (#2F5D62 / #3D737F) + 純白卡片 (#FFFFFF) -->
+    <script>
+        tailwind.config = {
+            theme: {
+                extend: {
+                    fontFamily: {
+                        sans: ['"Noto Sans TC"', 'Inter', 'sans-serif'],
+                    },
+                    colors: {
+                        milk: {
+                            bg: '#F5F1EA',      // 護眼暖色奶茶底色
+                            card: '#FFFFFF',    // 純白卡片
+                            subtle: '#ECE6DC',  // 柔和次要區塊底色
+                            border: '#DFD8CC',  // 暖灰邊框
+                            text: '#283030',    // 深炭灰主文字
+                            muted: '#616B6B',   // 柔和灰次要文字
+                        },
+                        morandi: {
+                            DEFAULT: '#2F5D62', // 主色：莫蘭迪藍綠
+                            hover: '#24484C',   // 深莫蘭迪藍綠 Hover
+                            accent: '#3D737F',  // 莫蘭迪藍綠輔色
+                            light: '#E6F0EF',   // 淺莫蘭迪藍綠底色
+                            border: '#B3CECC',  // 莫蘭迪邊框
+                        },
+                        terracotta: {
+                            DEFAULT: '#9C6F44', // 暖陶大地色
+                            light: '#F6EFE8',
+                        },
+                        earth: {
+                            success: '#3E7554', // 鼠尾草綠 / 及格
+                            successBg: '#E6F2EB',
+                            danger: '#B85446',  // 暖紅 / 未及格
+                            dangerBg: '#F9EAE7',
+                            warn: '#9A7438',    // 柔和琥珀提醒
+                            warnBg: '#F9F1E1',
+                        }
+                    }
+                }
+            }
+        }
+    </script>
+    <style>
+        body {
+            background-color: #F5F1EA;
+            color: #283030;
+            -webkit-tap-highlight-color: transparent;
+        }
+        .fade-in {
+            animation: fadeIn 0.22s ease-out forwards;
+        }
+        @keyframes fadeIn {
+            from { opacity: 0; transform: translateY(4px); }
+            to { opacity: 1; transform: translateY(0); }
+        }
+        @keyframes cardHighlightPulse {
+            0% { box-shadow: 0 0 0 0 rgba(47, 93, 98, 0.45); background-color: #E6F0EF; }
+            60% { box-shadow: 0 0 0 8px rgba(47, 93, 98, 0); background-color: #F2F8F7; }
+            100% { box-shadow: 0 0 0 0 rgba(47, 93, 98, 0); }
+        }
+        .card-just-updated {
+            animation: cardHighlightPulse 1.5s ease-out;
+        }
+        input[type="radio"]:checked + .option-card {
+            border-color: #2F5D62;
+            background-color: #E6F0EF;
+            box-shadow: 0 2px 6px rgba(47, 93, 98, 0.14);
+        }
+        input[type="radio"]:checked + .option-card .option-dot {
+            border-color: #2F5D62;
+            background-color: #2F5D62;
+        }
+        input[type="radio"]:checked + .option-card .option-dot::after {
+            content: '';
+            display: block;
+            width: 6px;
+            height: 6px;
+            border-radius: 9999px;
+            background-color: #FFFFFF;
+        }
+        #qrcode-box img, #qrcode-box canvas {
+            margin: 0 auto;
+            display: block;
+        }
+    </style>
+</head>
+<body class="min-h-screen flex flex-col font-sans antialiased selection:bg-morandi selection:text-white">
+
+    <!-- 頂部導覽列：學員前台預設完全不顯示人資後台按鈕 -->
+    <header class="bg-milk-card border-b border-milk-border sticky top-0 z-30">
+        <div class="max-w-5xl mx-auto px-4 sm:px-6 h-16 flex items-center justify-between gap-2">
+            <div class="flex items-center gap-2.5 min-w-0">
+                <div class="w-9 h-9 rounded-xl bg-morandi flex items-center justify-center text-white shrink-0 shadow-sm">
+                    <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                        <path stroke-linecap="round" stroke-linejoin="round" d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z"></path>
+                    </svg>
+                </div>
+                <div class="truncate">
+                    <h1 class="text-base sm:text-lg font-bold tracking-tight text-milk-text truncate">員工教育訓練簽到與測驗系統</h1>
+                    <p class="text-[11px] text-milk-muted hidden sm:block">身分核對・隨堂測驗・即時紀錄・跨裝置題庫同步</p>
+                </div>
+            </div>
+
+            <div class="flex items-center gap-2 shrink-0">
+                <!-- 學員前台模式徽章 -->
+                <div id="front-mode-badge" class="flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-morandi-light border border-morandi-border text-xs font-semibold text-morandi">
+                    <span class="w-2 h-2 rounded-full bg-earth-success"></span>
+                    <span>學員簽到與測驗專區</span>
+                </div>
+
+                <!-- 僅在人資管理後台解鎖後顯示的頂部操作列 -->
+                <nav id="admin-mode-nav" class="hidden items-center gap-2">
+                    <button type="button" id="btn-force-sync"
+                        class="px-3 py-1.5 rounded-xl bg-earth-successBg hover:bg-earth-success hover:text-white text-earth-success border border-earth-success/30 text-xs font-bold transition flex items-center gap-1.5">
+                        <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15"></path></svg>
+                        <span>立即同步至學員前台</span>
+                    </button>
+                    <button type="button" id="btn-switch-front"
+                        class="px-3 py-1.5 rounded-xl bg-milk-subtle hover:bg-milk-border text-milk-text text-xs font-semibold transition">
+                        切換回學員前台
+                    </button>
+                </nav>
+            </div>
+        </div>
+    </header>
+
+    <!-- 全域非阻斷式訊息提示框 -->
+    <div id="toast-container" class="fixed bottom-5 right-5 left-5 sm:left-auto z-50 flex flex-col gap-2 pointer-events-none"></div>
+
+    <!-- 自訂確認對話框（取代 confirm()） -->
+    <div id="modal-confirm" class="fixed inset-0 z-50 hidden items-center justify-center bg-black/45 p-4">
+        <div class="bg-milk-card border border-milk-border rounded-2xl max-w-sm w-full p-6 shadow-xl fade-in">
+            <h3 id="confirm-modal-title" class="text-base font-bold text-milk-text">確認操作</h3>
+            <p id="confirm-modal-message" class="text-xs sm:text-sm text-milk-muted mt-2 leading-relaxed">確定要執行此操作嗎？</p>
+            <div class="mt-5 flex justify-end gap-2">
+                <button type="button" id="btn-confirm-cancel"
+                    class="px-4 py-2 rounded-xl border border-milk-border text-xs font-medium text-milk-muted hover:text-milk-text transition">
+                    取消
+                </button>
+                <button type="button" id="btn-confirm-ok"
+                    class="px-4 py-2 rounded-xl bg-earth-danger hover:opacity-90 text-white text-xs font-semibold transition">
+                    確定執行
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <!-- 人資管理員 PIN 碼驗證視窗（絕對不顯示預設密碼與免密碼捷徑） -->
+    <div id="admin-pin-modal" class="fixed inset-0 z-50 hidden items-center justify-center bg-black/45 p-4">
+        <div class="bg-milk-card border border-milk-border rounded-2xl max-w-sm w-full p-6 shadow-xl fade-in">
+            <div class="flex items-center gap-2.5 mb-3">
+                <div class="w-9 h-9 rounded-xl bg-morandi-light text-morandi flex items-center justify-center shrink-0">
+                    <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                        <path stroke-linecap="round" stroke-linejoin="round" d="M12 15v2m-6 4h12a2 2 0 002-2v-6a2 2 0 00-2-2H6a2 2 0 00-2 2v6a2 2 0 002 2zm10-10V7a4 4 0 00-8 0v4h8z"></path>
+                    </svg>
+                </div>
+                <div>
+                    <h3 class="text-base font-bold text-milk-text">人資管理後台驗證</h3>
+                    <p class="text-xs text-milk-muted">請輸入管理員 PIN 碼以繼續</p>
+                </div>
+            </div>
+
+            <form id="form-admin-pin" class="space-y-3 mt-3">
+                <div>
+                    <label for="admin-pin-input" class="block text-xs font-semibold text-milk-text mb-1">管理員 PIN 碼</label>
+                    <input type="password" id="admin-pin-input" inputmode="numeric" autocomplete="current-password" placeholder="請輸入 PIN 碼"
+                        class="w-full px-3.5 py-2.5 rounded-xl bg-milk-bg border border-milk-border focus:border-morandi focus:bg-white focus:outline-none text-sm font-mono tracking-widest">
+                </div>
+                <p id="admin-pin-error" class="text-xs font-semibold text-earth-danger min-h-[16px]"></p>
+                <div class="flex items-center justify-end gap-2 pt-1">
+                    <button type="button" id="btn-pin-cancel"
+                        class="px-4 py-2.5 rounded-xl border border-milk-border text-xs font-medium text-milk-muted hover:text-milk-text hover:bg-milk-subtle transition">
+                        取消
+                    </button>
+                    <button type="submit" id="btn-pin-submit"
+                        class="px-5 py-2.5 rounded-xl bg-morandi hover:bg-morandi-hover text-white text-xs sm:text-sm font-semibold transition">
+                        確認進入
+                    </button>
+                </div>
+            </form>
+        </div>
+    </div>
+
+    <!-- =========================================================
+         修改場次 Modal（固定頁首 + 可捲動內容 + 固定頁尾「儲存更新」）
+         ========================================================= -->
+    <div id="modal-edit-session" class="fixed inset-0 z-50 hidden items-center justify-center bg-black/45 p-4">
+        <div class="bg-milk-card border border-milk-border rounded-2xl max-w-md w-full shadow-2xl fade-in flex flex-col max-h-[90vh] overflow-hidden">
+            <div class="px-6 py-4 border-b border-milk-border flex items-center justify-between gap-2 shrink-0 bg-milk-card">
+                <div>
+                    <h3 class="text-lg font-bold text-milk-text">修改教育訓練場次</h3>
+                    <p class="text-xs text-milk-muted mt-0.5">編輯後點擊下方「儲存更新」立即同步</p>
+                </div>
+                <span id="edit-sess-dirty-pill" class="px-2.5 py-1 rounded-full text-[11px] font-bold bg-earth-successBg text-earth-success shrink-0">
+                    ✓ 已載入資料
+                </span>
+            </div>
+
+            <form id="form-edit-session" class="flex flex-col flex-1 min-h-0">
+                <div class="px-6 py-4 space-y-3.5 overflow-y-auto flex-1">
+                    <input type="hidden" id="edit-sess-id">
+                    <div>
+                        <label class="block text-xs font-semibold text-milk-text mb-1">訓練課程名稱 *</label>
+                        <input type="text" id="edit-sess-title" required
+                            class="w-full px-3.5 py-2.5 rounded-xl bg-milk-bg border border-milk-border focus:border-morandi focus:bg-white focus:outline-none text-sm font-medium">
+                    </div>
+                    <div class="grid grid-cols-2 gap-3">
+                        <div>
+                            <label class="block text-xs font-semibold text-milk-text mb-1">訓練日期 *</label>
+                            <input type="date" id="edit-sess-date" required
+                                class="w-full px-3 py-2.5 rounded-xl bg-milk-bg border border-milk-border focus:border-morandi focus:bg-white focus:outline-none text-sm">
+                        </div>
+                        <div>
+                            <label class="block text-xs font-semibold text-milk-text mb-1">及格分數 *</label>
+                            <input type="number" id="edit-sess-pass" min="0" max="100" required
+                                class="w-full px-3 py-2.5 rounded-xl bg-milk-bg border border-milk-border focus:border-morandi focus:bg-white focus:outline-none text-sm font-bold">
+                        </div>
+                    </div>
+                    <div>
+                        <label class="block text-xs font-semibold text-milk-text mb-1">地點 / 講師備註</label>
+                        <input type="text" id="edit-sess-meta" placeholder="例如：職安室 林專員 / 行政大樓 2F"
+                            class="w-full px-3.5 py-2.5 rounded-xl bg-milk-bg border border-milk-border focus:border-morandi focus:bg-white focus:outline-none text-sm">
+                    </div>
+                    <label class="flex items-center gap-2.5 p-3 rounded-xl bg-milk-bg border border-milk-border cursor-pointer select-none">
+                        <input type="checkbox" id="edit-sess-active" class="w-4 h-4 accent-[#2F5D62]">
+                        <span class="text-xs font-semibold text-milk-text">開放學員前台簽到與測驗</span>
+                    </label>
+                </div>
+
+                <div class="px-6 py-3.5 border-t border-milk-border bg-milk-subtle/60 flex items-center justify-end gap-2.5 shrink-0">
+                    <button type="button" data-close-modal="modal-edit-session"
+                        class="px-4 py-2.5 rounded-xl border border-milk-border bg-white text-xs sm:text-sm font-medium text-milk-muted hover:text-milk-text transition">
+                        取消
+                    </button>
+                    <button type="submit"
+                        class="px-5 py-2.5 rounded-xl bg-morandi hover:bg-morandi-hover text-white text-xs sm:text-sm font-bold shadow-sm transition flex items-center gap-1.5">
+                        <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M5 13l4 4L19 7"></path></svg>
+                        <span>儲存更新</span>
+                    </button>
+                </div>
+            </form>
+        </div>
+    </div>
+
+    <!-- =========================================================
+         修改測驗題目 Modal（固定頁首 + 可捲動內容 + 固定頁尾「儲存更新」）
+         ========================================================= -->
+    <div id="modal-edit-question" class="fixed inset-0 z-50 hidden items-center justify-center bg-black/45 p-4">
+        <div class="bg-milk-card border border-milk-border rounded-2xl max-w-lg w-full shadow-2xl fade-in flex flex-col max-h-[90vh] overflow-hidden">
+            <div class="px-6 py-4 border-b border-milk-border flex items-center justify-between shrink-0 bg-milk-card">
+                <div>
+                    <h3 class="text-lg font-bold text-milk-text">修改測驗題目</h3>
+                    <p class="text-xs text-milk-muted mt-0.5">編輯題幹、四個選項與正確答案</p>
+                </div>
+                <span id="edit-q-dirty-pill" class="px-2.5 py-1 rounded-full text-[11px] font-bold bg-earth-successBg text-earth-success">
+                    ✓ 已載入題目
+                </span>
+            </div>
+
+            <form id="form-edit-question" class="flex flex-col flex-1 min-h-0">
+                <div class="px-6 py-4 space-y-3 overflow-y-auto flex-1">
+                    <input type="hidden" id="edit-q-session-id">
+                    <input type="hidden" id="edit-q-id">
+                    <div>
+                        <label class="block text-xs font-semibold text-milk-text mb-1">題目敘述 *</label>
+                        <textarea id="edit-q-text" rows="2" required
+                            class="w-full px-3.5 py-2 rounded-xl bg-milk-bg border border-milk-border focus:border-morandi focus:bg-white focus:outline-none text-sm"></textarea>
+                    </div>
+                    <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                        <div>
+                            <label class="block text-xs text-milk-muted mb-1">選項 A *</label>
+                            <input type="text" id="edit-q-opt0" required
+                                class="w-full px-3 py-2 rounded-xl bg-milk-bg border border-milk-border focus:border-morandi focus:bg-white focus:outline-none text-xs">
+                        </div>
+                        <div>
+                            <label class="block text-xs text-milk-muted mb-1">選項 B *</label>
+                            <input type="text" id="edit-q-opt1" required
+                                class="w-full px-3 py-2 rounded-xl bg-milk-bg border border-milk-border focus:border-morandi focus:bg-white focus:outline-none text-xs">
+                        </div>
+                        <div>
+                            <label class="block text-xs text-milk-muted mb-1">選項 C *</label>
+                            <input type="text" id="edit-q-opt2" required
+                                class="w-full px-3 py-2 rounded-xl bg-milk-bg border border-milk-border focus:border-morandi focus:bg-white focus:outline-none text-xs">
+                        </div>
+                        <div>
+                            <label class="block text-xs text-milk-muted mb-1">選項 D *</label>
+                            <input type="text" id="edit-q-opt3" required
+                                class="w-full px-3 py-2 rounded-xl bg-milk-bg border border-milk-border focus:border-morandi focus:bg-white focus:outline-none text-xs">
+                        </div>
+                    </div>
+                    <div>
+                        <label class="block text-xs font-semibold text-milk-text mb-1">正確答案 *</label>
+                        <select id="edit-q-ans"
+                            class="w-full px-3.5 py-2 rounded-xl bg-milk-bg border border-milk-border focus:border-morandi focus:bg-white focus:outline-none text-sm font-medium">
+                            <option value="0">選項 A</option>
+                            <option value="1">選項 B</option>
+                            <option value="2">選項 C</option>
+                            <option value="3">選項 D</option>
+                        </select>
+                    </div>
+                </div>
+
+                <div class="px-6 py-3.5 border-t border-milk-border bg-milk-subtle/60 flex justify-end gap-2.5 shrink-0">
+                    <button type="button" data-close-modal="modal-edit-question"
+                        class="px-4 py-2 rounded-xl border border-milk-border bg-white text-xs sm:text-sm font-medium text-milk-muted hover:text-milk-text transition">取消</button>
+                    <button type="submit"
+                        class="px-5 py-2 rounded-xl bg-morandi hover:bg-morandi-hover text-white text-xs sm:text-sm font-bold transition">儲存更新</button>
+                </div>
+            </form>
+        </div>
+    </div>
+
+    <!-- =========================================================
+         修改員工基本資料 Modal（固定頁首與頁尾）
+         ========================================================= -->
+    <div id="modal-edit-employee" class="fixed inset-0 z-50 hidden items-center justify-center bg-black/45 p-4">
+        <div class="bg-milk-card border border-milk-border rounded-2xl max-w-md w-full shadow-2xl fade-in flex flex-col max-h-[90vh] overflow-hidden">
+            <div class="px-6 py-4 border-b border-milk-border shrink-0">
+                <h3 class="text-lg font-bold text-milk-text">修改員工基本資料</h3>
+                <p class="text-xs text-milk-muted mt-0.5">可修改部門、工號或員工姓名</p>
+            </div>
+            <form id="form-edit-employee" class="flex flex-col flex-1 min-h-0">
+                <div class="px-6 py-4 space-y-3 overflow-y-auto flex-1">
+                    <input type="hidden" id="edit-emp-old-id">
+                    <div>
+                        <label class="block text-xs font-semibold text-milk-text mb-1">所屬部門 *</label>
+                        <input type="text" id="edit-emp-dept" required
+                            class="w-full px-3.5 py-2 rounded-xl bg-milk-bg border border-milk-border focus:border-morandi focus:bg-white focus:outline-none text-sm">
+                    </div>
+                    <div>
+                        <label class="block text-xs font-semibold text-milk-text mb-1">員工工號 *</label>
+                        <input type="text" id="edit-emp-id" required
+                            class="w-full px-3.5 py-2 rounded-xl bg-milk-bg border border-milk-border focus:border-morandi focus:bg-white focus:outline-none text-sm font-mono uppercase">
+                    </div>
+                    <div>
+                        <label class="block text-xs font-semibold text-milk-text mb-1">員工姓名 *</label>
+                        <input type="text" id="edit-emp-name" required
+                            class="w-full px-3.5 py-2 rounded-xl bg-milk-bg border border-milk-border focus:border-morandi focus:bg-white focus:outline-none text-sm">
+                    </div>
+                </div>
+                <div class="px-6 py-3.5 border-t border-milk-border bg-milk-subtle/60 flex justify-end gap-2.5 shrink-0">
+                    <button type="button" data-close-modal="modal-edit-employee"
+                        class="px-4 py-2 rounded-xl border border-milk-border bg-white text-xs sm:text-sm font-medium text-milk-muted hover:text-milk-text transition">取消</button>
+                    <button type="submit"
+                        class="px-5 py-2 rounded-xl bg-morandi hover:bg-morandi-hover text-white text-xs sm:text-sm font-bold transition">儲存更新</button>
+                </div>
+            </form>
+        </div>
+    </div>
+
+    <!-- =========================================================
+         修改簽到與測驗紀錄 Modal（固定頁首與頁尾）
+         ========================================================= -->
+    <div id="modal-edit-record" class="fixed inset-0 z-50 hidden items-center justify-center bg-black/45 p-4">
+        <div class="bg-milk-card border border-milk-border rounded-2xl max-w-md w-full shadow-2xl fade-in flex flex-col max-h-[90vh] overflow-hidden">
+            <div class="px-6 py-4 border-b border-milk-border shrink-0">
+                <h3 class="text-lg font-bold text-milk-text">修改簽到與測驗紀錄</h3>
+                <p class="text-xs text-milk-muted mt-0.5">修改工號、部門、姓名、測驗分數、及格狀態或簽到時間</p>
+            </div>
+            <form id="form-edit-record" class="flex flex-col flex-1 min-h-0">
+                <div class="px-6 py-4 space-y-3 overflow-y-auto flex-1">
+                    <input type="hidden" id="edit-rec-id">
+                    <div class="grid grid-cols-3 gap-2">
+                        <div>
+                            <label class="block text-xs font-medium text-milk-muted mb-1">工號 *</label>
+                            <input type="text" id="edit-rec-emp-id" required
+                                class="w-full px-2.5 py-2 rounded-xl bg-milk-bg border border-milk-border focus:border-morandi focus:bg-white focus:outline-none text-xs font-mono uppercase">
+                        </div>
+                        <div>
+                            <label class="block text-xs font-medium text-milk-muted mb-1">部門 *</label>
+                            <input type="text" id="edit-rec-emp-dept" required
+                                class="w-full px-2.5 py-2 rounded-xl bg-milk-bg border border-milk-border focus:border-morandi focus:bg-white focus:outline-none text-xs">
+                        </div>
+                        <div>
+                            <label class="block text-xs font-medium text-milk-muted mb-1">姓名 *</label>
+                            <input type="text" id="edit-rec-emp-name" required
+                                class="w-full px-2.5 py-2 rounded-xl bg-milk-bg border border-milk-border focus:border-morandi focus:bg-white focus:outline-none text-xs">
+                        </div>
+                    </div>
+                    <div class="grid grid-cols-2 gap-3">
+                        <div>
+                            <label class="block text-xs font-semibold text-milk-text mb-1">測驗分數 (0-100) *</label>
+                            <input type="number" id="edit-rec-score" min="0" max="100" required
+                                class="w-full px-3.5 py-2 rounded-xl bg-milk-bg border border-milk-border focus:border-morandi focus:bg-white focus:outline-none text-sm font-bold">
+                        </div>
+                        <div>
+                            <label class="block text-xs font-semibold text-milk-text mb-1">是否及格 *</label>
+                            <select id="edit-rec-passed"
+                                class="w-full px-3 py-2 rounded-xl bg-milk-bg border border-milk-border focus:border-morandi focus:bg-white focus:outline-none text-sm font-medium">
+                                <option value="true">及格</option>
+                                <option value="false">未及格</option>
+                            </select>
+                        </div>
+                    </div>
+                    <div>
+                        <label class="block text-xs font-semibold text-milk-text mb-1">簽到完成時間 *</label>
+                        <input type="text" id="edit-rec-time" required
+                            class="w-full px-3.5 py-2 rounded-xl bg-milk-bg border border-milk-border focus:border-morandi focus:bg-white focus:outline-none text-xs font-mono">
+                    </div>
+                </div>
+                <div class="px-6 py-3.5 border-t border-milk-border bg-milk-subtle/60 flex justify-end gap-2.5 shrink-0">
+                    <button type="button" data-close-modal="modal-edit-record"
+                        class="px-4 py-2 rounded-xl border border-milk-border bg-white text-xs sm:text-sm font-medium text-milk-muted hover:text-milk-text transition">取消</button>
+                    <button type="submit"
+                        class="px-5 py-2 rounded-xl bg-morandi hover:bg-morandi-hover text-white text-xs sm:text-sm font-bold transition">儲存更新</button>
+                </div>
+            </form>
+        </div>
+    </div>
+
+    <!-- 主內容區 -->
+    <main class="flex-1 max-w-5xl w-full mx-auto px-4 sm:px-6 py-6 sm:py-8">
+
+        <!-- =========================================================
+             學員前台視圖（4 步驟流程）
+             ========================================================= -->
+        <section id="view-front" class="max-w-2xl mx-auto fade-in">
+
+            <!-- 即時同步提示標籤 -->
+            <div id="front-live-sync-pill" class="hidden mb-4 px-4 py-2.5 rounded-xl bg-earth-successBg border border-earth-success/30 text-earth-success text-xs font-bold flex items-center justify-between gap-2 fade-in">
+                <span id="front-live-sync-text">● 已載入最新同步場次與題庫</span>
+                <span id="front-live-sync-time" class="font-mono text-[11px]"></span>
+            </div>
+
+            <!-- 步驟指示列 -->
+            <div class="bg-milk-card border border-milk-border rounded-2xl p-4 sm:p-5 mb-6 shadow-sm">
+                <div class="flex items-center justify-between relative">
+                    <div class="absolute left-6 right-6 top-4 h-0.5 bg-milk-border"></div>
+                    <div id="step-bar-fill" class="absolute left-6 top-4 h-0.5 bg-morandi transition-all duration-300" style="width: 0%;"></div>
+
+                    <div class="relative z-10 flex flex-col items-center gap-1.5">
+                        <div id="step-circle-1" class="w-8 h-8 rounded-full flex items-center justify-center text-xs font-bold bg-morandi text-white ring-4 ring-milk-card">1</div>
+                        <span id="step-text-1" class="text-xs font-semibold text-morandi">選擇場次</span>
+                    </div>
+                    <div class="relative z-10 flex flex-col items-center gap-1.5">
+                        <div id="step-circle-2" class="w-8 h-8 rounded-full flex items-center justify-center text-xs font-bold bg-milk-subtle text-milk-muted border border-milk-border ring-4 ring-milk-card">2</div>
+                        <span id="step-text-2" class="text-xs font-medium text-milk-muted">身分確認</span>
+                    </div>
+                    <div class="relative z-10 flex flex-col items-center gap-1.5">
+                        <div id="step-circle-3" class="w-8 h-8 rounded-full flex items-center justify-center text-xs font-bold bg-milk-subtle text-milk-muted border border-milk-border ring-4 ring-milk-card">3</div>
+                        <span id="step-text-3" class="text-xs font-medium text-milk-muted">線上測驗</span>
+                    </div>
+                    <div class="relative z-10 flex flex-col items-center gap-1.5">
+                        <div id="step-circle-4" class="w-8 h-8 rounded-full flex items-center justify-center text-xs font-bold bg-milk-subtle text-milk-muted border border-milk-border ring-4 ring-milk-card">4</div>
+                        <span id="step-text-4" class="text-xs font-medium text-milk-muted">完成簽到</span>
+                    </div>
+                </div>
+            </div>
+
+            <!-- 步驟 1：選擇教育訓練場次 -->
+            <div id="front-panel-1" class="bg-milk-card border border-milk-border rounded-2xl p-5 sm:p-7 shadow-sm fade-in">
+                <div class="mb-5">
+                    <span class="inline-block px-2.5 py-0.5 rounded-full text-xs font-semibold bg-morandi-light text-morandi mb-2">步驟 1 / 4</span>
+                    <h2 class="text-xl font-bold text-milk-text">請選擇今日參加的教育訓練場次</h2>
+                    <p class="text-sm text-milk-muted mt-1">點選下方開放中的場次，接著輸入工號進行部門與姓名核對。</p>
+                </div>
+
+                <div id="front-sessions-container" class="space-y-3 mb-6">
+                    <!-- 動態渲染場次 -->
+                </div>
+
+                <div class="flex justify-end">
+                    <button type="button" id="front-next-1" disabled
+                        class="w-full sm:w-auto px-6 py-3 rounded-xl bg-morandi hover:bg-morandi-hover disabled:opacity-40 disabled:cursor-not-allowed text-white font-semibold text-sm transition flex items-center justify-center gap-2">
+                        <span>下一步：輸入工號核對身分</span>
+                        <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M9 5l7 7-7 7"></path></svg>
+                    </button>
+                </div>
+            </div>
+
+            <!-- 步驟 2：輸入工號、帶出部門與姓名、確認相符 -->
+            <div id="front-panel-2" class="hidden bg-milk-card border border-milk-border rounded-2xl p-5 sm:p-7 shadow-sm fade-in">
+                <div class="bg-morandi-light/70 border border-morandi-border rounded-xl p-3.5 mb-5 flex items-center justify-between gap-2">
+                    <div class="min-w-0">
+                        <p class="text-xs text-morandi font-semibold">目前選擇場次</p>
+                        <p id="front-selected-session-label" class="text-sm font-bold text-milk-text truncate mt-0.5">-</p>
+                    </div>
+                    <button type="button" id="btn-back-step-1" class="text-xs text-morandi hover:underline font-semibold shrink-0 px-2 py-1">更換場次</button>
+                </div>
+
+                <div class="mb-5">
+                    <span class="inline-block px-2.5 py-0.5 rounded-full text-xs font-semibold bg-morandi-light text-morandi mb-2">步驟 2 / 4</span>
+                    <h2 class="text-xl font-bold text-milk-text">輸入工號並確認部門與姓名</h2>
+                    <p class="text-sm text-milk-muted mt-1">輸入工號後，系統將自動帶出人資名冊中的「部門」與「員工姓名」。</p>
+                </div>
+
+                <div class="mb-5">
+                    <label for="front-emp-id-input" class="block text-sm font-semibold text-milk-text mb-1.5">員工工號</label>
+                    <div class="flex gap-2">
+                        <input type="text" id="front-emp-id-input" placeholder="例如：1150202 或 1001"
+                            class="flex-1 px-4 py-3 rounded-xl bg-milk-bg border border-milk-border focus:border-morandi focus:bg-white focus:outline-none text-base font-medium uppercase tracking-wider transition">
+                        <button type="button" id="btn-emp-lookup"
+                            class="px-4 py-3 rounded-xl bg-milk-subtle hover:bg-milk-border text-milk-text text-sm font-semibold transition shrink-0">
+                            查詢
+                        </button>
+                    </div>
+                    <p class="text-xs text-milk-muted mt-2">
+                        測試工號參考：
+                        <button type="button" data-sample-emp="1150202" class="underline font-semibold text-morandi hover:text-morandi-hover">1150202（温子瑩）</button>、
+                        <button type="button" data-sample-emp="1001" class="underline font-semibold text-morandi hover:text-morandi-hover">1001</button>、
+                        <button type="button" data-sample-emp="1002" class="underline font-semibold text-morandi hover:text-morandi-hover">1002</button>、
+                        <button type="button" data-sample-emp="1003" class="underline font-semibold text-morandi hover:text-morandi-hover">1003</button>
+                    </p>
+                </div>
+
+                <!-- 查詢結果區 -->
+                <div id="front-lookup-box" class="hidden mb-6 fade-in">
+                    <div id="front-emp-not-found" class="hidden p-4 rounded-xl bg-earth-dangerBg border border-earth-danger/30 text-earth-danger text-sm">
+                        <p class="font-bold">查無此員工工號</p>
+                        <p class="text-xs mt-1">請確認工號是否輸入正確，或請人資人員於後台確認員工名冊。</p>
+                    </div>
+
+                    <div id="front-emp-found" class="hidden rounded-2xl border-2 border-morandi-border bg-milk-bg/60 p-4 sm:p-5">
+                        <div class="flex items-center justify-between mb-3 pb-2 border-b border-milk-border">
+                            <span class="text-xs font-bold text-morandi flex items-center gap-1.5">
+                                <span class="w-2 h-2 rounded-full bg-earth-success"></span>
+                                系統帶出之員工資料（唯讀）
+                            </span>
+                            <span class="text-[11px] px-2 py-0.5 rounded bg-milk-subtle text-milk-muted">請核對</span>
+                        </div>
+
+                        <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                            <div class="bg-milk-card p-3 rounded-xl border border-milk-border">
+                                <p class="text-xs text-milk-muted">員工工號</p>
+                                <p id="found-emp-id" class="text-base font-bold text-milk-text mt-0.5 font-mono">-</p>
+                            </div>
+                            <div class="bg-milk-card p-3 rounded-xl border border-milk-border">
+                                <p class="text-xs text-milk-muted">所屬部門</p>
+                                <p id="found-emp-dept" class="text-base font-bold text-milk-text mt-0.5">-</p>
+                            </div>
+                            <div class="bg-milk-card p-3 rounded-xl border border-milk-border">
+                                <p class="text-xs text-milk-muted">員工姓名</p>
+                                <p id="found-emp-name" class="text-base font-bold text-milk-text mt-0.5">-</p>
+                            </div>
+                        </div>
+
+                        <label class="mt-4 flex items-start gap-3 p-3.5 rounded-xl bg-milk-card border border-morandi-border cursor-pointer hover:bg-morandi-light/30 transition select-none">
+                            <input type="checkbox" id="front-identity-confirm"
+                                class="mt-0.5 w-5 h-5 accent-[#2F5D62] cursor-pointer">
+                            <span class="text-sm font-medium text-milk-text leading-snug">
+                                我確認以上<span class="text-morandi font-bold">工號、部門與姓名相符</span>
+                            </span>
+                        </label>
+                    </div>
+                </div>
+
+                <div class="flex flex-col-reverse sm:flex-row justify-between gap-3 pt-2">
+                    <button type="button" id="btn-step2-prev"
+                        class="px-5 py-3 rounded-xl border border-milk-border text-milk-muted hover:text-milk-text hover:bg-milk-subtle text-sm font-medium transition">
+                        返回上一步
+                    </button>
+                    <button type="button" id="front-next-2" disabled
+                        class="px-6 py-3 rounded-xl bg-morandi hover:bg-morandi-hover disabled:opacity-40 disabled:cursor-not-allowed text-white font-semibold text-sm transition flex items-center justify-center gap-2">
+                        <span>下一步：開始測驗</span>
+                        <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M9 5l7 7-7 7"></path></svg>
+                    </button>
+                </div>
+            </div>
+
+            <!-- 步驟 3：線上測驗 -->
+            <div id="front-panel-3" class="hidden bg-milk-card border border-milk-border rounded-2xl p-5 sm:p-7 shadow-sm fade-in">
+                <div class="flex flex-wrap items-center justify-between gap-2 pb-4 mb-5 border-b border-milk-border">
+                    <div>
+                        <span class="inline-block px-2.5 py-0.5 rounded-full text-xs font-semibold bg-morandi-light text-morandi mb-1">步驟 3 / 4 線上測驗</span>
+                        <h2 id="quiz-title" class="text-lg sm:text-xl font-bold text-milk-text">隨堂測驗</h2>
+                    </div>
+                    <div class="text-right bg-milk-subtle px-3 py-2 rounded-xl border border-milk-border">
+                        <p id="quiz-emp-summary" class="text-xs font-bold text-milk-text">-</p>
+                        <p id="quiz-pass-summary" class="text-[11px] text-morandi font-semibold mt-0.5">及格標準：80 分</p>
+                    </div>
+                </div>
+
+                <div class="mb-5 flex items-center justify-between text-xs bg-milk-bg px-3.5 py-2 rounded-xl border border-milk-border">
+                    <span class="text-milk-muted font-medium">作答進度</span>
+                    <span id="quiz-progress-text" class="font-bold text-morandi">已作答 0 / 0 題</span>
+                </div>
+
+                <form id="front-quiz-form" class="space-y-6">
+                    <div id="front-quiz-questions" class="space-y-6">
+                        <!-- 動態渲染測驗題目 -->
+                    </div>
+
+                    <div class="pt-4 border-t border-milk-border flex flex-col-reverse sm:flex-row justify-between gap-3">
+                        <button type="button" id="btn-step3-prev"
+                            class="px-5 py-3 rounded-xl border border-milk-border text-milk-muted hover:text-milk-text hover:bg-milk-subtle text-sm font-medium transition">
+                            返回身分確認
+                        </button>
+                        <button type="submit"
+                            class="px-7 py-3 rounded-xl bg-morandi hover:bg-morandi-hover text-white font-semibold text-sm transition flex items-center justify-center gap-2">
+                            <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M5 13l4 4L19 7"></path></svg>
+                            <span>送出測驗與簽到</span>
+                        </button>
+                    </div>
+                </form>
+            </div>
+
+            <!-- 步驟 4：測驗結果、逐題解析與簽到完成 -->
+            <div id="front-panel-4" class="hidden bg-milk-card border border-milk-border rounded-2xl p-6 sm:p-8 text-center shadow-sm fade-in">
+                <div id="result-icon-box" class="w-16 h-16 rounded-full mx-auto flex items-center justify-center mb-4"></div>
+
+                <h2 id="result-title" class="text-2xl font-bold text-milk-text mb-1">已完成簽到與測驗</h2>
+                <p id="result-subtitle" class="text-sm text-milk-muted mb-6">簽到時間與測驗成績已寫入系統。</p>
+
+                <div class="bg-milk-bg border border-milk-border rounded-2xl p-5 max-w-md mx-auto mb-6 text-left space-y-2.5">
+                    <div class="flex items-center justify-between pb-3 border-b border-milk-border">
+                        <span class="text-xs text-milk-muted">本次測驗分數</span>
+                        <div class="flex items-baseline gap-2">
+                            <span id="result-score-val" class="text-3xl font-bold text-morandi">0</span>
+                            <span class="text-xs text-milk-muted">分</span>
+                            <span id="result-pass-badge" class="px-2.5 py-0.5 rounded-full text-xs font-bold">-</span>
+                        </div>
+                    </div>
+                    <div class="flex justify-between text-sm">
+                        <span class="text-milk-muted">訓練場次</span>
+                        <span id="result-session-val" class="font-semibold text-milk-text text-right max-w-[65%]">-</span>
+                    </div>
+                    <div class="flex justify-between text-sm">
+                        <span class="text-milk-muted">員工資料</span>
+                        <span id="result-emp-val" class="font-semibold text-milk-text">-</span>
+                    </div>
+                    <div class="flex justify-between text-sm">
+                        <span class="text-milk-muted">答對題數</span>
+                        <span id="result-correct-val" class="font-semibold text-milk-text">-</span>
+                    </div>
+                    <div class="flex justify-between text-sm">
+                        <span class="text-milk-muted">簽到時間</span>
+                        <span id="result-time-val" class="font-mono text-xs text-milk-text mt-0.5">-</span>
+                    </div>
+                </div>
+
+                <!-- 逐題解析 -->
+                <div id="result-analysis-box" class="max-w-lg mx-auto mb-6 text-left bg-milk-subtle/70 border border-milk-border rounded-2xl p-4">
+                    <p class="text-xs font-bold text-milk-text mb-3">逐題作答解析</p>
+                    <div id="result-analysis-list" class="space-y-2.5 text-xs"></div>
+                </div>
+
+                <div class="flex flex-col sm:flex-row justify-center gap-3">
+                    <button type="button" id="btn-retry-front-quiz"
+                        class="px-6 py-3 rounded-xl bg-terracotta hover:opacity-90 text-white text-sm font-semibold transition">
+                        重新進行測驗
+                    </button>
+                    <button type="button" id="btn-reset-front-start"
+                        class="px-6 py-3 rounded-xl bg-morandi hover:bg-morandi-hover text-white text-sm font-semibold transition">
+                        完成並返回首頁（下一位簽到）
+                    </button>
+                </div>
+            </div>
+        </section>
+
+        <!-- =========================================================
+             人資管理後台視圖（4 大管理分頁）
+             ========================================================= -->
+        <section id="view-admin" class="hidden fade-in">
+            <!-- 後台標頭與四大分頁 -->
+            <div class="bg-milk-card border border-milk-border rounded-2xl p-4 sm:p-6 mb-6 shadow-sm">
+                <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-4 border-b border-milk-border">
+                    <div>
+                        <div class="flex items-center gap-2 mb-1">
+                            <span class="px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-earth-successBg text-earth-success">● 人資管理後台已解鎖</span>
+                            <span id="admin-last-sync-label" class="text-[11px] text-milk-muted font-mono"></span>
+                        </div>
+                        <h2 class="text-xl font-bold text-milk-text">人資教育訓練管理後台</h2>
+                        <p class="text-xs sm:text-sm text-milk-muted mt-0.5">修改儲存後將自動更新學員前台與「④ 學員網址與 QR Code」同步連結</p>
+                    </div>
+                    <div class="flex flex-wrap items-center gap-2">
+                        <button type="button" id="btn-lock-admin"
+                            class="px-3.5 py-2 rounded-xl border border-milk-border text-xs font-medium text-milk-muted hover:text-milk-text hover:bg-milk-subtle transition">
+                            鎖定並離開後台
+                        </button>
+                    </div>
+                </div>
+
+                <!-- 四大管理分頁 -->
+                <div class="flex flex-wrap items-center gap-2 pt-4">
+                    <button type="button" id="tab-btn-sessions" data-admin-tab="sessions"
+                        class="px-4 py-2 rounded-xl text-xs sm:text-sm font-semibold bg-morandi text-white transition">
+                        ① 場次與題庫管理
+                    </button>
+                    <button type="button" id="tab-btn-employees" data-admin-tab="employees"
+                        class="px-4 py-2 rounded-xl text-xs sm:text-sm font-medium bg-milk-subtle text-milk-muted hover:text-milk-text transition">
+                        ② 員工基本資料管理
+                    </button>
+                    <button type="button" id="tab-btn-records" data-admin-tab="records"
+                        class="px-4 py-2 rounded-xl text-xs sm:text-sm font-medium bg-milk-subtle text-milk-muted hover:text-milk-text transition">
+                        ③ 簽到與測驗紀錄報表
+                    </button>
+                    <button type="button" id="tab-btn-share" data-admin-tab="share"
+                        class="px-4 py-2 rounded-xl text-xs sm:text-sm font-medium bg-milk-subtle text-milk-muted hover:text-milk-text transition">
+                        ④ 學員網址與 QR Code 設定
+                    </button>
+                </div>
+            </div>
+
+            <!-- 分頁 1：場次與題庫管理 -->
+            <div id="admin-tab-sessions" class="space-y-6 fade-in">
+                <!-- 場次／題庫更新成功確認橫幅 -->
+                <div id="session-update-banner" class="hidden rounded-2xl bg-earth-successBg border border-earth-success/35 p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-2 fade-in">
+                    <div class="flex items-center gap-2.5 text-earth-success">
+                        <svg class="w-5 h-5 shrink-0" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z"></path></svg>
+                        <p id="session-update-banner-text" class="text-xs sm:text-sm font-bold">場次已儲存更新並同步至學員前台與 QR Code</p>
+                    </div>
+                    <button type="button" id="btn-banner-preview"
+                        class="px-3 py-1.5 rounded-xl bg-white hover:bg-morandi hover:text-white text-morandi border border-morandi-border text-xs font-bold transition shrink-0">
+                        開啟學員前台預覽分頁
+                    </button>
+                </div>
+
+                <div class="grid grid-cols-1 lg:grid-cols-12 gap-6">
+                    <!-- 左側：新增場次 + 現有場次列表 -->
+                    <div class="lg:col-span-5 space-y-6">
+                        <div class="bg-milk-card border border-milk-border rounded-2xl p-5 shadow-sm">
+                            <h3 class="text-base font-bold text-milk-text mb-3 flex items-center gap-2">
+                                <span class="w-1.5 h-4 rounded-full bg-morandi"></span>
+                                新增教育訓練場次
+                            </h3>
+                            <form id="form-add-session" class="space-y-3">
+                                <div>
+                                    <label class="block text-xs font-medium text-milk-muted mb-1">課程名稱 *</label>
+                                    <input type="text" id="new-sess-title" required placeholder="例如：115年度消防安全講習"
+                                        class="w-full px-3.5 py-2 rounded-xl bg-milk-bg border border-milk-border focus:border-morandi focus:bg-white focus:outline-none text-sm">
+                                </div>
+                                <div class="grid grid-cols-2 gap-2.5">
+                                    <div>
+                                        <label class="block text-xs font-medium text-milk-muted mb-1">日期 *</label>
+                                        <input type="date" id="new-sess-date" required
+                                            class="w-full px-3 py-2 rounded-xl bg-milk-bg border border-milk-border focus:border-morandi focus:bg-white focus:outline-none text-sm">
+                                    </div>
+                                    <div>
+                                        <label class="block text-xs font-medium text-milk-muted mb-1">及格分數 *</label>
+                                        <input type="number" id="new-sess-pass" value="80" min="0" max="100" required
+                                            class="w-full px-3 py-2 rounded-xl bg-milk-bg border border-milk-border focus:border-morandi focus:bg-white focus:outline-none text-sm">
+                                    </div>
+                                </div>
+                                <div>
+                                    <label class="block text-xs font-medium text-milk-muted mb-1">地點 / 講師備註</label>
+                                    <input type="text" id="new-sess-meta" placeholder="例如：第一會議室 / 職安組"
+                                        class="w-full px-3.5 py-2 rounded-xl bg-milk-bg border border-milk-border focus:border-morandi focus:bg-white focus:outline-none text-sm">
+                                </div>
+                                <button type="submit" class="w-full py-2.5 rounded-xl bg-morandi hover:bg-morandi-hover text-white text-sm font-semibold transition">
+                                    + 建立並儲存場次
+                                </button>
+                            </form>
+                        </div>
+
+                        <div class="bg-milk-card border border-milk-border rounded-2xl p-5 shadow-sm">
+                            <h3 class="text-base font-bold text-milk-text mb-1 flex items-center gap-2">
+                                <span class="w-1.5 h-4 rounded-full bg-terracotta"></span>
+                                現有場次列表（點選管理題庫）
+                            </h3>
+                            <p class="text-xs text-milk-muted mb-3">點擊「修改場次」可編輯內容並於視窗底部儲存更新</p>
+                            <div id="admin-session-list" class="space-y-3"></div>
+                        </div>
+                    </div>
+
+                    <!-- 右側：選定場次題庫 -->
+                    <div class="lg:col-span-7 bg-milk-card border border-milk-border rounded-2xl p-5 sm:p-6 shadow-sm">
+                        <div class="flex flex-wrap items-center justify-between gap-2 pb-4 mb-4 border-b border-milk-border">
+                            <div>
+                                <span class="text-xs font-semibold text-morandi">目前編輯題庫場次</span>
+                                <h3 id="question-editor-session-title" class="text-lg font-bold text-milk-text mt-0.5">-</h3>
+                            </div>
+                            <span id="question-editor-count" class="px-3 py-1 rounded-full bg-morandi-light text-morandi text-xs font-bold">0 題</span>
+                        </div>
+
+                        <form id="add-question-form" class="bg-milk-bg border border-milk-border rounded-2xl p-4 mb-5 space-y-3">
+                            <p class="text-xs font-bold text-milk-text">+ 新增單選測驗題目</p>
+                            <input type="text" id="new-q-text" required placeholder="輸入題目敘述..."
+                                class="w-full px-3.5 py-2 rounded-xl bg-white border border-milk-border focus:border-morandi focus:outline-none text-sm">
+                            <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                                <input type="text" id="new-q-opt0" required placeholder="選項 A"
+                                    class="px-3 py-2 rounded-xl bg-white border border-milk-border focus:border-morandi focus:outline-none text-xs">
+                                <input type="text" id="new-q-opt1" required placeholder="選項 B"
+                                    class="px-3 py-2 rounded-xl bg-white border border-milk-border focus:border-morandi focus:outline-none text-xs">
+                                <input type="text" id="new-q-opt2" required placeholder="選項 C"
+                                    class="px-3 py-2 rounded-xl bg-white border border-milk-border focus:border-morandi focus:outline-none text-xs">
+                                <input type="text" id="new-q-opt3" required placeholder="選項 D"
+                                    class="px-3 py-2 rounded-xl bg-white border border-milk-border focus:border-morandi focus:outline-none text-xs">
+                            </div>
+                            <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pt-1">
+                                <div class="flex items-center gap-2">
+                                    <label for="new-q-ans" class="text-xs font-semibold text-milk-text">正確答案：</label>
+                                    <select id="new-q-ans" class="px-3 py-1.5 rounded-xl bg-white border border-milk-border text-xs font-medium">
+                                        <option value="0">選項 A</option>
+                                        <option value="1">選項 B</option>
+                                        <option value="2">選項 C</option>
+                                        <option value="3">選項 D</option>
+                                    </select>
+                                </div>
+                                <button type="submit" class="px-4 py-2 rounded-xl bg-morandi hover:bg-morandi-hover text-white text-xs font-semibold transition">
+                                    加入題庫並同步
+                                </button>
+                            </div>
+                        </form>
+
+                        <div id="admin-question-list" class="space-y-3"></div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- 分頁 2：員工基本資料管理 -->
+            <div id="admin-tab-employees" class="hidden space-y-6 fade-in">
+                <div class="grid grid-cols-1 lg:grid-cols-12 gap-6">
+                    <!-- 左側：單筆新增 + 批次貼上 / 上傳檔案匯入 -->
+                    <div class="lg:col-span-5 space-y-6">
+                        <div class="bg-milk-card border border-milk-border rounded-2xl p-5 shadow-sm">
+                            <h3 class="text-base font-bold text-milk-text mb-3 flex items-center gap-2">
+                                <span class="w-1.5 h-4 rounded-full bg-morandi"></span>
+                                單筆新增員工資料
+                            </h3>
+                            <form id="form-add-single-emp" class="space-y-3">
+                                <div>
+                                    <label class="block text-xs font-medium text-milk-muted mb-1">所屬部門 *</label>
+                                    <input type="text" id="add-emp-dept" required placeholder="例如：人資處"
+                                        class="w-full px-3.5 py-2 rounded-xl bg-milk-bg border border-milk-border focus:border-morandi focus:bg-white focus:outline-none text-sm">
+                                </div>
+                                <div>
+                                    <label class="block text-xs font-medium text-milk-muted mb-1">員工工號 *</label>
+                                    <input type="text" id="add-emp-id" required placeholder="例如：1150202"
+                                        class="w-full px-3.5 py-2 rounded-xl bg-milk-bg border border-milk-border focus:border-morandi focus:bg-white focus:outline-none text-sm font-mono uppercase">
+                                </div>
+                                <div>
+                                    <label class="block text-xs font-medium text-milk-muted mb-1">員工姓名 *</label>
+                                    <input type="text" id="add-emp-name" required placeholder="例如：温子瑩"
+                                        class="w-full px-3.5 py-2 rounded-xl bg-milk-bg border border-milk-border focus:border-morandi focus:bg-white focus:outline-none text-sm">
+                                </div>
+                                <button type="submit" class="w-full py-2.5 rounded-xl bg-morandi hover:bg-morandi-hover text-white text-sm font-semibold transition">
+                                    儲存員工資料
+                                </button>
+                            </form>
+                        </div>
+
+                        <!-- 批次貼上與檔案上傳 -->
+                        <div class="bg-milk-card border border-milk-border rounded-2xl p-5 space-y-4 shadow-sm">
+                            <div class="flex items-center justify-between gap-2">
+                                <h3 class="text-base font-bold text-milk-text flex items-center gap-2">
+                                    <span class="w-1.5 h-4 rounded-full bg-terracotta"></span>
+                                    批次匯入員工名冊
+                                </h3>
+                                <button type="button" id="btn-download-sample-csv"
+                                    class="text-xs font-semibold text-morandi hover:underline">
+                                    下載範例範本 (.csv)
+                                </button>
+                            </div>
+
+                            <div>
+                                <label class="block text-xs font-semibold text-milk-text mb-1.5">上傳檔案（.xlsx / .xls / .csv）</label>
+                                <input type="file" id="emp-file-input" accept=".xlsx,.xls,.csv"
+                                    class="block w-full text-xs text-milk-muted file:mr-3 file:py-2 file:px-3.5 file:rounded-xl file:border-0 file:text-xs file:font-semibold file:bg-morandi-light file:text-morandi hover:file:bg-morandi-border cursor-pointer">
+                            </div>
+
+                            <div>
+                                <label for="emp-order-select" class="block text-xs font-semibold text-milk-text mb-1">欄位順序辨識</label>
+                                <select id="emp-order-select"
+                                    class="w-full px-3 py-2 rounded-xl bg-milk-bg border border-milk-border text-xs font-medium text-milk-text">
+                                    <option value="auto" selected>自動偵測（支援「部門 工號 姓名」與「工號 部門 姓名」）</option>
+                                    <option value="dept_id_name">固定：部門 → 工號 → 姓名</option>
+                                    <option value="id_dept_name">固定：工號 → 部門 → 姓名</option>
+                                </select>
+                            </div>
+
+                            <div>
+                                <label for="emp-paste-textarea" class="block text-xs font-semibold text-milk-text mb-1">或直接從 Excel 複製多列貼上</label>
+                                <textarea id="emp-paste-textarea" rows="4"
+                                    placeholder="人資處	1150202	温子瑩&#10;製造一部	1005	張志明&#10;研發部	1006	林雅婷"
+                                    class="w-full px-3.5 py-2.5 rounded-xl bg-milk-bg border border-milk-border focus:border-morandi focus:bg-white focus:outline-none text-xs font-mono leading-relaxed"></textarea>
+                            </div>
+
+                            <div id="emp-import-preview" class="hidden rounded-xl border border-morandi-border bg-morandi-light/40 p-3 space-y-2">
+                                <div class="flex items-center justify-between gap-2">
+                                    <p id="emp-preview-summary" class="text-xs font-bold text-morandi">解析結果預覽（共 0 筆）</p>
+                                    <button type="button" id="btn-clear-import-draft" class="text-[11px] text-milk-muted hover:text-earth-danger">清除</button>
+                                </div>
+                                <div class="overflow-x-auto bg-milk-card rounded-lg border border-milk-border">
+                                    <table class="w-full text-left text-xs">
+                                        <thead>
+                                            <tr class="border-b border-milk-border bg-milk-subtle text-milk-muted">
+                                                <th class="py-1.5 px-2.5">部門</th>
+                                                <th class="py-1.5 px-2.5">工號</th>
+                                                <th class="py-1.5 px-2.5">姓名</th>
+                                            </tr>
+                                        </thead>
+                                        <tbody id="emp-preview-tbody" class="divide-y divide-milk-border"></tbody>
+                                    </table>
+                                </div>
+                            </div>
+
+                            <button type="button" id="btn-confirm-import-emp"
+                                class="w-full py-2.5 rounded-xl bg-morandi hover:bg-morandi-hover text-white text-sm font-semibold transition">
+                                確認匯入員工名冊
+                            </button>
+                        </div>
+                    </div>
+
+                    <!-- 右側：員工名冊列表 -->
+                    <div class="lg:col-span-7 bg-milk-card border border-milk-border rounded-2xl p-5 sm:p-6 shadow-sm">
+                        <div class="flex flex-wrap items-center justify-between gap-2 mb-4">
+                            <div>
+                                <h3 class="text-base font-bold text-milk-text">員工基本資料名冊</h3>
+                                <p id="emp-list-count" class="text-xs text-milk-muted mt-0.5">共 0 位員工</p>
+                            </div>
+                            <input type="text" id="emp-filter-input" placeholder="搜尋部門、工號或姓名..."
+                                class="px-3.5 py-1.5 rounded-xl bg-milk-bg border border-milk-border focus:border-morandi focus:bg-white focus:outline-none text-xs w-full sm:w-56">
+                        </div>
+
+                        <div class="overflow-x-auto border border-milk-border rounded-xl">
+                            <table class="w-full text-left border-collapse">
+                                <thead>
+                                    <tr class="bg-milk-subtle text-milk-text text-xs font-semibold border-b border-milk-border">
+                                        <th class="py-2.5 px-4">部門</th>
+                                        <th class="py-2.5 px-4">工號</th>
+                                        <th class="py-2.5 px-4">姓名</th>
+                                        <th class="py-2.5 px-4 text-right">操作</th>
+                                    </tr>
+                                </thead>
+                                <tbody id="admin-emp-tbody" class="divide-y divide-milk-border text-sm"></tbody>
+                            </table>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- 分頁 3：簽到與測驗紀錄報表 -->
+            <div id="admin-tab-records" class="hidden space-y-6 fade-in">
+                <div class="bg-milk-card border border-milk-border rounded-2xl p-5 sm:p-6 shadow-sm">
+                    <div class="flex flex-col md:flex-row md:items-center justify-between gap-3 pb-5 mb-5 border-b border-milk-border">
+                        <div class="flex flex-wrap items-center gap-2.5">
+                            <select id="record-filter-session"
+                                class="px-3.5 py-2 rounded-xl bg-milk-bg border border-milk-border text-xs sm:text-sm font-medium text-milk-text">
+                                <option value="ALL">全部教育訓練場次</option>
+                            </select>
+                            <input type="text" id="record-filter-keyword" placeholder="搜尋工號、部門或姓名..."
+                                class="px-3.5 py-2 rounded-xl bg-milk-bg border border-milk-border text-xs sm:text-sm text-milk-text w-full sm:w-52">
+                        </div>
+
+                        <button type="button" id="btn-export-records-csv"
+                            class="px-4 py-2.5 rounded-xl bg-morandi hover:bg-morandi-hover text-white text-xs sm:text-sm font-semibold transition flex items-center justify-center gap-2 shrink-0">
+                            <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4"></path></svg>
+                            <span>匯出 CSV 報表</span>
+                        </button>
+                    </div>
+
+                    <!-- 統計卡片 -->
+                    <div class="grid grid-cols-1 sm:grid-cols-3 gap-3 mb-5">
+                        <div class="bg-milk-bg border border-milk-border rounded-xl p-4">
+                            <p class="text-xs text-milk-muted">總簽到人數</p>
+                            <p id="stat-attendance-count" class="text-2xl font-bold text-milk-text mt-1">0 人次</p>
+                        </div>
+                        <div class="bg-earth-successBg/70 border border-earth-success/25 rounded-xl p-4">
+                            <p class="text-xs text-earth-success font-semibold">及格人數 / 及格率</p>
+                            <p id="stat-pass-rate" class="text-2xl font-bold text-earth-success mt-1">0 人 (0%)</p>
+                        </div>
+                        <div class="bg-morandi-light/70 border border-morandi-border rounded-xl p-4">
+                            <p class="text-xs text-morandi font-semibold">平均分數</p>
+                            <p id="stat-avg-score" class="text-2xl font-bold text-morandi mt-1">0 分</p>
+                        </div>
+                    </div>
+
+                    <div class="overflow-x-auto border border-milk-border rounded-xl">
+                        <table class="w-full text-left border-collapse">
+                            <thead>
+                                <tr class="bg-milk-subtle text-milk-text text-xs font-semibold border-b border-milk-border">
+                                    <th class="py-3 px-4">簽到時間</th>
+                                    <th class="py-3 px-4">訓練場次</th>
+                                    <th class="py-3 px-4">部門</th>
+                                    <th class="py-3 px-4">工號</th>
+                                    <th class="py-3 px-4">姓名</th>
+                                    <th class="py-3 px-4 text-center">分數</th>
+                                    <th class="py-3 px-4 text-center">結果</th>
+                                    <th class="py-3 px-4 text-right">操作</th>
+                                </tr>
+                            </thead>
+                            <tbody id="admin-records-tbody" class="divide-y divide-milk-border text-sm"></tbody>
+                        </table>
+                    </div>
+                </div>
+            </div>
+
+            <!-- 分頁 4：學員網址與 QR Code 設定 -->
+            <div id="admin-tab-share" class="hidden space-y-6 fade-in">
+                <div class="bg-milk-card border border-milk-border rounded-2xl p-5 sm:p-6 shadow-sm">
+                    <div class="flex flex-col md:flex-row items-start md:items-center justify-between gap-6">
+                        <div class="flex-1 space-y-3 w-full">
+                            <span class="inline-block px-2.5 py-0.5 rounded-full text-xs font-bold bg-morandi text-white">學員專用填寫連結</span>
+                            <h3 class="text-lg font-bold text-milk-text">學員專用網址與 QR Code</h3>
+                            <p class="text-xs sm:text-sm text-milk-muted leading-relaxed">
+                                以下網址已自動移除後台參數，並將您最新修改的<strong>場次與測驗題庫快照</strong>壓縮嵌入 <code class="px-1 py-0.5 rounded bg-milk-subtle text-milk-text">#sync=...</code> 中。學員掃描下方 QR Code 或點擊連結進入時，會直接載入最新題目，不會顯示預設舊題目。
+                            </p>
+
+                            <label class="flex items-center gap-2.5 p-3 rounded-xl bg-milk-bg border border-milk-border cursor-pointer select-none">
+                                <input type="checkbox" id="include-sync-hash-toggle" checked class="w-4 h-4 accent-[#2F5D62]">
+                                <span class="text-xs font-semibold text-milk-text">於學員網址與 QR Code 嵌入最新同步題庫與場次快照（#sync=...）</span>
+                            </label>
+
+                            <div class="flex flex-col sm:flex-row items-stretch sm:items-center gap-2">
+                                <input type="text" id="trainee-clean-url" readonly
+                                    class="flex-1 px-3.5 py-2.5 rounded-xl bg-milk-bg border border-milk-border text-xs font-mono text-milk-text select-all">
+                                <button type="button" id="btn-copy-trainee-url"
+                                    class="px-4 py-2.5 rounded-xl bg-morandi hover:bg-morandi-hover text-white text-xs sm:text-sm font-semibold transition shrink-0">
+                                    一鍵複製學員網址
+                                </button>
+                                <button type="button" id="btn-open-trainee-preview"
+                                    class="px-4 py-2.5 rounded-xl border border-morandi-border bg-morandi-light hover:bg-morandi-border text-morandi text-xs sm:text-sm font-semibold transition shrink-0">
+                                    開啟學員前台預覽視窗
+                                </button>
+                            </div>
+
+                            <div class="p-3.5 rounded-xl bg-earth-warnBg/80 border border-earth-warn/30 text-xs text-milk-text space-y-1">
+                                <p class="font-bold text-terracotta">跨裝置掃碼提示</p>
+                                <p id="environment-url-warning" class="leading-relaxed text-milk-muted"></p>
+                            </div>
+                        </div>
+
+                        <!-- 高清晰 Canvas QR Code 區塊 -->
+                        <div class="w-full md:w-auto flex flex-col items-center justify-center p-4 rounded-2xl bg-milk-bg border border-milk-border shrink-0">
+                            <div id="qrcode-box" class="bg-white p-3 rounded-xl border border-milk-border shadow-sm min-w-[180px] min-h-[180px] flex items-center justify-center"></div>
+                            <p class="text-xs font-bold text-milk-text mt-2.5">學員掃碼簽到與測驗</p>
+                            <button type="button" id="btn-download-qr"
+                                class="mt-2 px-3.5 py-1.5 rounded-xl bg-white hover:bg-morandi hover:text-white text-morandi border border-morandi-border text-xs font-semibold transition">
+                                下載 QR Code PNG
+                            </button>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- 永久寫回預設資料與管理員 PIN 碼設定 -->
+                <div class="grid grid-cols-1 lg:grid-cols-2 gap-6">
+                    <!-- 永久更新 index.html 內建預設資料工具 -->
+                    <div class="bg-milk-card border border-milk-border rounded-2xl p-5 space-y-3 shadow-sm">
+                        <h3 class="text-base font-bold text-milk-text">永久寫回 index.html 預設資料</h3>
+                        <p class="text-xs text-milk-muted leading-relaxed">
+                            若希望不帶 <code class="text-milk-text">#sync=...</code> 短網址時也直接顯示最新場次與員工名冊，可一鍵複製最新程式碼片段並貼回 <code class="text-milk-text">index.html</code> 重新上傳至 GitHub Pages。
+                        </p>
+                        <div class="flex flex-wrap gap-2 pt-1">
+                            <button type="button" id="btn-copy-embedded-snippet"
+                                class="px-4 py-2 rounded-xl bg-morandi hover:bg-morandi-hover text-white text-xs font-semibold transition">
+                                複製最新內建資料程式碼
+                            </button>
+                            <button type="button" id="btn-export-json"
+                                class="px-4 py-2 rounded-xl border border-morandi-border bg-morandi-light hover:bg-morandi-border text-morandi text-xs font-semibold transition">
+                                匯出資料備份 (.json)
+                            </button>
+                        </div>
+                    </div>
+
+                    <!-- 更新管理員 PIN 碼與重設範例資料 -->
+                    <div class="bg-milk-card border border-milk-border rounded-2xl p-5 space-y-4 shadow-sm">
+                        <h3 class="text-base font-bold text-milk-text">管理員 PIN 碼與範例資料</h3>
+                        <p class="text-xs text-milk-muted">管理員 PIN 碼已啟用身分驗證保護（畫面上不顯示明碼）。</p>
+                        <form id="form-update-pin" class="space-y-2.5">
+                            <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                                <div>
+                                    <label for="current-pin-input" class="block text-xs font-semibold text-milk-text mb-1">舊 PIN 碼 *</label>
+                                    <input type="password" id="current-pin-input" maxlength="12" autocomplete="current-password" required placeholder="輸入目前 PIN 碼"
+                                        class="w-full px-3 py-1.5 rounded-xl bg-milk-bg border border-milk-border font-mono text-sm">
+                                </div>
+                                <div>
+                                    <label for="setting-pin-input" class="block text-xs font-semibold text-milk-text mb-1">新 PIN 碼 *</label>
+                                    <input type="password" id="setting-pin-input" maxlength="12" autocomplete="new-password" required placeholder="輸入新 PIN 碼"
+                                        class="w-full px-3 py-1.5 rounded-xl bg-milk-bg border border-milk-border font-mono text-sm">
+                                </div>
+                            </div>
+                            <button type="submit"
+                                class="px-4 py-1.5 rounded-xl bg-morandi hover:bg-morandi-hover text-white text-xs font-semibold transition">
+                                更新管理員 PIN 碼
+                            </button>
+                        </form>
+
+                        <div class="pt-3 border-t border-milk-border flex flex-wrap items-center justify-between gap-2">
+                            <p class="text-xs text-milk-muted">需要還原初始範例資料？</p>
+                            <button type="button" id="btn-reset-defaults"
+                                class="px-4 py-2 rounded-xl border border-earth-danger/40 text-earth-danger hover:bg-earth-dangerBg text-xs font-semibold transition">
+                                重設預設範例資料
+                            </button>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </section>
+
+    </main>
+
+    <!-- 頁尾（右下角提供「🔒 人資後台」按鈕） -->
+    <footer class="border-t border-milk-border bg-milk-card py-4 mt-10">
+        <div class="max-w-5xl mx-auto px-4 sm:px-6 flex flex-col sm:flex-row items-center justify-between text-xs text-milk-muted gap-2">
+            <p>員工教育訓練簽到與測驗系統</p>
+            <div class="flex items-center gap-3">
+                <button type="button" id="btn-open-admin-pin"
+                    class="px-3.5 py-1.5 rounded-xl bg-milk-subtle hover:bg-morandi-light text-milk-muted hover:text-morandi border border-milk-border font-medium transition flex items-center gap-1.5 cursor-pointer">
+                    <span>🔒 人資後台</span>
+                </button>
+            </div>
+        </div>
+    </footer>
+
+    <script>
+        (function () {
+            'use strict';
+
+            // =========================================================
+            // 1. 儲存鍵值與內建預設資料
+            // =========================================================
+            const STORAGE_KEYS = {
+                SESSIONS: 'hr_training_v4_sessions',
+                EMPLOYEES: 'hr_training_v4_employees',
+                RECORDS: 'hr_training_v4_records',
+                PIN: 'hr_training_v4_admin_pin'
+            };
+            const CHANNEL_NAME = 'hr_training_sync_v4';
+            const DEFAULT_PIN = '8888';
+
+            const DEFAULT_SESSIONS = [
+                {
+                    id: 'sess-osh-115',
+                    title: '115年度職業安全衛生在職教育訓練',
+                    date: '2026-12-09',
+                    meta: '職安室 林專員 / 行政大樓 3F 會議室',
+                    passScore: 80,
+                    active: true,
+                    questions: [
+                        {
+                            id: 'q-osh-1',
+                            text: '工作場所發生緊急災害或漏電警示時，員工最優先應採取的行動為何？',
+                            options: [
+                                '立即先收拾個人桌上物品再離開',
+                                '在確保自身安全前提下依逃生路線疏散並通報',
+                                '直接用濕手觸碰配電箱開關確認',
+                                '搭乘電梯快速往下層移動'
+                            ],
+                            answer: 1
+                        },
+                        {
+                            id: 'q-osh-2',
+                            text: '下列何者屬於「職業安全衛生教育訓練規則」規範之一般安全衛生教育訓練重點？',
+                            options: [
+                                '作業安全衛生注意事項與緊急應變處理',
+                                '公司年度股票配息政策',
+                                '個人績效考核面談技巧',
+                                '部門聚餐經費核銷流程'
+                            ],
+                            answer: 0
+                        },
+                        {
+                            id: 'q-osh-3',
+                            text: '操作機械設備或進入高噪音作業區前，應如何正確使用個人防護具？',
+                            options: [
+                                '依作業標準配戴合格耳塞、護目鏡或防護手套',
+                                '覺得不方便時可自行取下放在一旁',
+                                '僅在主管巡檢時暫時配戴即可',
+                                '使用破損老舊的防護具繼續作業'
+                            ],
+                            answer: 0
+                        }
+                    ]
+                },
+                {
+                    id: 'sess-iso-9001',
+                    title: 'ISO 9001 品質管理系統內部稽核與宣導',
+                    date: '2026-12-09',
+                    meta: '品保課 陳課長 / 訓練中心 A 廳',
+                    passScore: 70,
+                    active: true,
+                    questions: [
+                        {
+                            id: 'q-iso-1',
+                            text: 'ISO 9001 品質管理系統強調的「PDCA 循環」代表哪四個階段？',
+                            options: [
+                                '計畫 (Plan)、執行 (Do)、查核 (Check)、行動 (Act)',
+                                '採購 (Purchase)、配送 (Deliver)、收款 (Collect)、稽核 (Audit)',
+                                '設計 (Design)、測試 (Test)、上線 (Launch)、維護 (Maintain)',
+                                '提案 (Proposal)、討論 (Discuss)、確認 (Confirm)、歸檔 (Archive)'
+                            ],
+                            answer: 0
+                        },
+                        {
+                            id: 'q-iso-2',
+                            text: '面對內部稽核員抽查作業程序與紀錄時，同仁應如何應對？',
+                            options: [
+                                '提供真實、最新且可追溯的作業紀錄與說明',
+                                '為求快速而隨意編造填寫紀錄',
+                                '拒絕提供任何文件與現場說明',
+                                '將不合格項目隱匿不報'
+                            ],
+                            answer: 0
+                        }
+                    ]
+                }
+            ];
+
+            const DEFAULT_EMPLOYEES = [
+                { dept: '人資處', id: '1150202', name: '温子瑩' },
+                { dept: '製造一部', id: '1001', name: '陳建宏' },
+                { dept: '品保課', id: '1002', name: '林佳穎' },
+                { dept: '工務課', id: '1003', name: '張家豪' },
+                { dept: '資材課', id: '1004', name: '黃雅婷' }
+            ];
+
+            const DEFAULT_RECORDS = [
+                {
+                    id: 'rec-init-1',
+                    timestamp: '2026/12/09 09:15:20',
+                    sessionId: 'sess-osh-115',
+                    sessionTitle: '115年度職業安全衛生在職教育訓練',
+                    empDept: '人資處',
+                    empId: '1150202',
+                    empName: '温子瑩',
+                    score: 100,
+                    passed: true
+                }
+            ];
+
+            const state = {
+                sessions: [],
+                employees: [],
+                records: [],
+                adminPin: DEFAULT_PIN,
+                isAdminUnlocked: false,
+                currentView: 'front',
+                adminTab: 'sessions',
+                editingSessionId: null,
+                justUpdatedSessionId: null,
+                front: {
+                    step: 1,
+                    selectedSessionId: null,
+                    verifiedEmployee: null,
+                    lastResult: null
+                },
+                pendingImportRows: [],
+                confirmCallback: null
+            };
+
+            let broadcastChannel = null;
+
+            // =========================================================
+            // 2. 通用工具函式（補齊所有先前遺漏的輔助函式）
+            // =========================================================
+            function escapeHtml(str) {
+                return String(str ?? '')
+                    .replace(/&/g, '&amp;')
+                    .replace(/</g, '&lt;')
+                    .replace(/>/g, '&gt;')
+                    .replace(/"/g, '&quot;')
+                    .replace(/'/g, '&#39;');
+            }
+
+            function formatShortTime() {
+                const d = new Date();
+                const pad = (n) => String(n).padStart(2, '0');
+                return `${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`;
+            }
+
+            function formatNowTimestamp() {
+                const d = new Date();
+                const pad = (n) => String(n).padStart(2, '0');
+                return `${d.getFullYear()}/${pad(d.getMonth() + 1)}/${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`;
+            }
+
+            function showToast(message, type = 'info') {
+                const container = document.getElementById('toast-container');
+                if (!container) return;
+
+                const styleMap = {
+                    success: 'bg-earth-success text-white border-earth-success',
+                    error: 'bg-earth-danger text-white border-earth-danger',
+                    info: 'bg-morandi text-white border-morandi'
+                };
+
+                const toast = document.createElement('div');
+                toast.className = `pointer-events-auto px-4 py-3 rounded-xl border shadow-lg text-xs sm:text-sm font-semibold flex items-center gap-2 fade-in ${styleMap[type] || styleMap.info}`;
+                toast.textContent = message;
+                container.appendChild(toast);
+
+                setTimeout(() => {
+                    toast.style.opacity = '0';
+                    toast.style.transition = 'opacity 0.25s ease';
+                    setTimeout(() => {
+                        if (toast.parentNode) toast.parentNode.removeChild(toast);
+                    }, 260);
+                }, 3200);
+            }
+
+            function openModalById(id) {
+                const el = document.getElementById(id);
+                if (!el) return;
+                el.classList.remove('hidden');
+                el.classList.add('flex');
+            }
+
+            function closeModalById(id) {
+                const el = document.getElementById(id);
+                if (!el) return;
+                el.classList.add('hidden');
+                el.classList.remove('flex');
+            }
+
+            function openConfirmModal(title, message, onConfirm) {
+                const titleEl = document.getElementById('confirm-modal-title');
+                const msgEl = document.getElementById('confirm-modal-message');
+                if (titleEl) titleEl.textContent = title;
+                if (msgEl) msgEl.textContent = message;
+                state.confirmCallback = typeof onConfirm === 'function' ? onConfirm : null;
+                openModalById('modal-confirm');
+            }
+
+            function copyTextFallback(text) {
+                const ta = document.createElement('textarea');
+                ta.value = text;
+                ta.setAttribute('readonly', '');
+                ta.style.position = 'fixed';
+                ta.style.opacity = '0';
+                document.body.appendChild(ta);
+                ta.select();
+                let ok = false;
+                try {
+                    ok = document.execCommand('copy');
+                } catch (_) {
+                    ok = false;
+                }
+                document.body.removeChild(ta);
+                return ok;
+            }
+
+            // =========================================================
+            // 3. 網址 #sync=... 快照編解碼與儲存同步
+            // =========================================================
+            function encodeSyncSnapshot(payloadObj) {
+                const jsonStr = JSON.stringify(payloadObj);
+                const bytes = new TextEncoder().encode(jsonStr);
+                let binary = '';
+                const chunkSize = 0x8000;
+                for (let i = 0; i < bytes.length; i += chunkSize) {
+                    binary += String.fromCharCode.apply(null, bytes.subarray(i, i + chunkSize));
+                }
+                return btoa(binary).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+            }
+
+            function decodeSyncSnapshot(encodedStr) {
+                if (!encodedStr || typeof encodedStr !== 'string') return null;
+                const base64 = encodedStr.replace(/-/g, '+').replace(/_/g, '/');
+                const padded = base64 + '='.repeat((4 - (base64.length % 4)) % 4);
+                const binary = atob(padded);
+                const bytes = new Uint8Array(binary.length);
+                for (let i = 0; i < binary.length; i++) {
+                    bytes[i] = binary.charCodeAt(i);
+                }
+                const jsonStr = new TextDecoder().decode(bytes);
+                return JSON.parse(jsonStr);
+            }
+
+            function extractHashSyncPayload() {
+                try {
+                    const rawHash = window.location.hash || '';
+                    const match = rawHash.match(/sync=([A-Za-z0-9\-_]+)/);
+                    if (!match || !match[1]) return null;
+                    const decoded = decodeSyncSnapshot(match[1]);
+                    if (decoded && Array.isArray(decoded.sessions)) {
+                        return decoded;
+                    }
+                } catch (err) {
+                    console.warn('解析網址 #sync 快照失敗：', err);
+                }
+                return null;
+            }
+
+            function buildSyncPayloadObject() {
+                return {
+                    updatedAt: new Date().toISOString(),
+                    sessions: state.sessions,
+                    employees: state.employees
+                };
+            }
+
+            function loadAllData() {
+                let loadedSessions = null;
+                let loadedEmployees = null;
+                let loadedRecords = null;
+                let loadedPin = null;
+
+                try {
+                    const rawSessions = localStorage.getItem(STORAGE_KEYS.SESSIONS);
+                    const rawEmployees = localStorage.getItem(STORAGE_KEYS.EMPLOYEES);
+                    const rawRecords = localStorage.getItem(STORAGE_KEYS.RECORDS);
+                    const rawPin = localStorage.getItem(STORAGE_KEYS.PIN);
+
+                    if (rawSessions) loadedSessions = JSON.parse(rawSessions);
+                    if (rawEmployees) loadedEmployees = JSON.parse(rawEmployees);
+                    if (rawRecords) loadedRecords = JSON.parse(rawRecords);
+                    loadedPin = rawPin || DEFAULT_PIN;
+                } catch (err) {
+                    console.warn('讀取 localStorage 失敗：', err);
+                }
+
+                // 若網址帶有 #sync=...（學員掃描 QR Code 進入時），優先套用最新同步場次與題庫
+                const hashPayload = extractHashSyncPayload();
+                if (hashPayload && Array.isArray(hashPayload.sessions)) {
+                    loadedSessions = hashPayload.sessions;
+                    if (Array.isArray(hashPayload.employees) && hashPayload.employees.length > 0) {
+                        loadedEmployees = hashPayload.employees;
+                    }
+                    try {
+                        localStorage.setItem(STORAGE_KEYS.SESSIONS, JSON.stringify(loadedSessions));
+                        if (loadedEmployees) {
+                            localStorage.setItem(STORAGE_KEYS.EMPLOYEES, JSON.stringify(loadedEmployees));
+                        }
+                    } catch (_) {}
+                }
+
+                state.sessions = Array.isArray(loadedSessions)
+                    ? loadedSessions
+                    : JSON.parse(JSON.stringify(DEFAULT_SESSIONS));
+                state.employees = Array.isArray(loadedEmployees)
+                    ? loadedEmployees
+                    : JSON.parse(JSON.stringify(DEFAULT_EMPLOYEES));
+                state.records = Array.isArray(loadedRecords)
+                    ? loadedRecords
+                    : JSON.parse(JSON.stringify(DEFAULT_RECORDS));
+                state.adminPin = loadedPin || DEFAULT_PIN;
+
+                if (!state.editingSessionId && state.sessions.length > 0) {
+                    state.editingSessionId = state.sessions[0].id;
+                }
+            }
+
+            function saveAllData(broadcast = true, reason = '資料已更新') {
+                const snapshot = buildSyncPayloadObject();
+                try {
+                    localStorage.setItem(STORAGE_KEYS.SESSIONS, JSON.stringify(state.sessions));
+                    localStorage.setItem(STORAGE_KEYS.EMPLOYEES, JSON.stringify(state.employees));
+                    localStorage.setItem(STORAGE_KEYS.RECORDS, JSON.stringify(state.records));
+                    localStorage.setItem(STORAGE_KEYS.PIN, state.adminPin);
+                } catch (err) {
+                    console.warn('寫入 localStorage 失敗：', err);
+                }
+
+                const syncLabel = document.getElementById('admin-last-sync-label');
+                if (syncLabel) {
+                    syncLabel.textContent = `最後同步：${formatShortTime()}`;
+                }
+
+                if (state.isAdminUnlocked) {
+                    refreshShareLinkAndQr();
+                }
+
+                if (broadcast && broadcastChannel) {
+                    try {
+                        broadcastChannel.postMessage({
+                            type: 'DATA_UPDATED',
+                            reason,
+                            payload: snapshot
+                        });
+                    } catch (_) {}
+                }
+            }
+
+            function setupRealtimeSync() {
+                if ('BroadcastChannel' in window) {
+                    try {
+                        broadcastChannel = new BroadcastChannel(CHANNEL_NAME);
+                        broadcastChannel.onmessage = (event) => {
+                            if (event?.data?.payload && Array.isArray(event.data.payload.sessions)) {
+                                state.sessions = event.data.payload.sessions;
+                                if (Array.isArray(event.data.payload.employees)) {
+                                    state.employees = event.data.payload.employees;
+                                }
+                                try {
+                                    localStorage.setItem(STORAGE_KEYS.SESSIONS, JSON.stringify(state.sessions));
+                                    localStorage.setItem(STORAGE_KEYS.EMPLOYEES, JSON.stringify(state.employees));
+                                } catch (_) {}
+                            } else {
+                                loadAllData();
+                            }
+                            applyModeVisibility();
+                            if (state.currentView === 'front') {
+                                notifyFrontEndSynced('已同步最新場次與題庫');
+                            }
+                        };
+                    } catch (_) {}
+                }
+
+                window.addEventListener('storage', (event) => {
+                    if (Object.values(STORAGE_KEYS).includes(event.key)) {
+                        loadAllData();
+                        applyModeVisibility();
+                        if (state.currentView === 'front') {
+                            notifyFrontEndSynced('已同步最新場次與題庫');
+                        }
+                    }
+                });
+
+                window.addEventListener('hashchange', () => {
+                    const nextMode = checkUrlModeTrigger();
+                    loadAllData();
+                    if (nextMode === 'admin') {
+                        state.isAdminUnlocked = true;
+                        state.currentView = 'admin';
+                    } else if (nextMode === 'front') {
+                        state.currentView = 'front';
+                    }
+                    applyModeVisibility();
+                });
+            }
+
+            function notifyFrontEndSynced(reasonText) {
+                const pill = document.getElementById('front-live-sync-pill');
+                const textEl = document.getElementById('front-live-sync-text');
+                const timeEl = document.getElementById('front-live-sync-time');
+                if (!pill) return;
+                if (textEl) textEl.textContent = `● ${reasonText || '已載入最新同步場次與題庫'}`;
+                if (timeEl) timeEl.textContent = formatShortTime();
+                pill.classList.remove('hidden');
+            }
+
+            // =========================================================
+            // 4. 雙模式進出機制（PIN 碼驗證，隱藏預設密碼，支援 ?mode=admin / #admin）
+            // =========================================================
+            function checkUrlModeTrigger() {
+                const params = new URLSearchParams(window.location.search);
+                const modeParam = (params.get('mode') || '').toLowerCase();
+                if (modeParam === 'trainee') return 'front';
+                const lowerHash = (window.location.hash || '').toLowerCase();
+                if (modeParam === 'admin' || lowerHash === '#admin' || lowerHash.startsWith('#admin&') || lowerHash.startsWith('#admin?')) {
+                    return 'admin';
+                }
+                return 'front';
+            }
+
+            function applyModeVisibility() {
+                const frontBadge = document.getElementById('front-mode-badge');
+                const adminNav = document.getElementById('admin-mode-nav');
+                const viewFront = document.getElementById('view-front');
+                const viewAdmin = document.getElementById('view-admin');
+
+                if (state.currentView === 'admin' && state.isAdminUnlocked) {
+                    frontBadge.classList.add('hidden');
+                    adminNav.classList.remove('hidden');
+                    adminNav.classList.add('flex');
+                    viewFront.classList.add('hidden');
+                    viewAdmin.classList.remove('hidden');
+                    renderAdminPanel();
+                } else {
+                    state.currentView = 'front';
+                    adminNav.classList.add('hidden');
+                    adminNav.classList.remove('flex');
+                    frontBadge.classList.remove('hidden');
+                    viewAdmin.classList.add('hidden');
+                    viewFront.classList.remove('hidden');
+                    renderFrontPanel();
+                }
+            }
+
+            function openAdminPinModal() {
+                if (state.isAdminUnlocked) {
+                    state.currentView = 'admin';
+                    applyModeVisibility();
+                    return;
+                }
+                const input = document.getElementById('admin-pin-input');
+                const errEl = document.getElementById('admin-pin-error');
+                if (errEl) errEl.textContent = '';
+                if (input) input.value = '';
+                openModalById('admin-pin-modal');
+                setTimeout(() => { if (input) input.focus(); }, 60);
+            }
+
+            function handlePinFormSubmit(event) {
+                event.preventDefault();
+                const input = document.getElementById('admin-pin-input');
+                const errEl = document.getElementById('admin-pin-error');
+                const val = (input ? input.value : '').trim();
+
+                if (!val) {
+                    if (errEl) errEl.textContent = '請輸入管理員 PIN 碼。';
+                    return;
+                }
+
+                if (val === state.adminPin) {
+                    if (errEl) errEl.textContent = '';
+                    state.isAdminUnlocked = true;
+                    state.currentView = 'admin';
+                    closeModalById('admin-pin-modal');
+                    applyModeVisibility();
+                    showToast('已進入人資管理後台', 'success');
+                } else {
+                    if (errEl) errEl.textContent = 'PIN 碼錯誤，請重新輸入。';
+                    if (input) input.select();
+                }
+            }
+
+            function lockAdminMode() {
+                state.isAdminUnlocked = false;
+                state.currentView = 'front';
+                try {
+                    const url = new URL(window.location.href);
+                    if ((url.searchParams.get('mode') || '').toLowerCase() === 'admin') {
+                        url.searchParams.delete('mode');
+                    }
+                    if ((url.hash || '').toLowerCase().startsWith('#admin')) {
+                        url.hash = '';
+                    }
+                    history.replaceState(null, '', url.toString());
+                } catch (_) {}
+                applyModeVisibility();
+                showToast('已鎖定後台並返回學員前台', 'info');
+            }
+
+            // =========================================================
+            // 5. 學員前台四步驟流程
+            // =========================================================
+            function renderFrontPanel() {
+                updateStepIndicator(state.front.step);
+                [1, 2, 3, 4].forEach(n => {
+                    const panel = document.getElementById(`front-panel-${n}`);
+                    if (!panel) return;
+                    if (n === state.front.step) panel.classList.remove('hidden');
+                    else panel.classList.add('hidden');
+                });
+
+                if (state.front.step === 1) renderFrontSessions();
+                if (state.front.step === 2) renderFrontStep2();
+                if (state.front.step === 3) renderFrontStep3();
+                if (state.front.step === 4) renderFrontStep4();
+            }
+
+            function updateStepIndicator(step) {
+                const fillMap = { 1: '0%', 2: '33.3%', 3: '66.6%', 4: '100%' };
+                const bar = document.getElementById('step-bar-fill');
+                if (bar) bar.style.width = fillMap[step] || '0%';
+
+                for (let i = 1; i <= 4; i++) {
+                    const circle = document.getElementById(`step-circle-${i}`);
+                    const label = document.getElementById(`step-text-${i}`);
+                    if (!circle || !label) continue;
+                    if (i < step) {
+                        circle.className = 'w-8 h-8 rounded-full flex items-center justify-center text-xs font-bold bg-earth-success text-white ring-4 ring-milk-card';
+                        label.className = 'text-xs font-semibold text-earth-success';
+                    } else if (i === step) {
+                        circle.className = 'w-8 h-8 rounded-full flex items-center justify-center text-xs font-bold bg-morandi text-white ring-4 ring-milk-card';
+                        label.className = 'text-xs font-bold text-morandi';
+                    } else {
+                        circle.className = 'w-8 h-8 rounded-full flex items-center justify-center text-xs font-bold bg-milk-subtle text-milk-muted border border-milk-border ring-4 ring-milk-card';
+                        label.className = 'text-xs font-medium text-milk-muted';
+                    }
+                }
+            }
+
+            function renderFrontSessions() {
+                const container = document.getElementById('front-sessions-container');
+                const nextBtn = document.getElementById('front-next-1');
+                const activeSessions = state.sessions.filter(s => s.active);
+
+                if (activeSessions.length === 0) {
+                    container.innerHTML = `
+                        <div class="p-8 text-center rounded-2xl border border-dashed border-milk-border bg-milk-bg/50">
+                            <p class="text-sm font-bold text-milk-text">目前尚無開放簽到的教育訓練場次</p>
+                            <p class="text-xs text-milk-muted mt-1">請聯繫人資管理人員至後台開啟場次。</p>
+                        </div>
+                    `;
+                    nextBtn.disabled = true;
+                    return;
+                }
+
+                if (state.front.selectedSessionId && !activeSessions.some(s => s.id === state.front.selectedSessionId)) {
+                    state.front.selectedSessionId = null;
+                }
+
+                container.innerHTML = activeSessions.map(s => {
+                    const selected = s.id === state.front.selectedSessionId;
+                    const qCount = Array.isArray(s.questions) ? s.questions.length : 0;
+                    return `
+                        <div data-select-session="${escapeHtml(s.id)}"
+                            class="p-4 rounded-2xl border-2 cursor-pointer transition ${
+                                selected
+                                    ? 'border-morandi bg-morandi-light/60'
+                                    : 'border-milk-border bg-milk-bg/40 hover:bg-milk-card hover:border-morandi/50'
+                            }">
+                            <div class="flex items-start justify-between gap-3">
+                                <div class="space-y-1">
+                                    <div class="flex flex-wrap items-center gap-2">
+                                        <span class="px-2 py-0.5 rounded-full text-[11px] font-bold bg-earth-successBg text-earth-success">開放簽到中</span>
+                                        <span class="text-xs text-milk-muted font-mono">${escapeHtml(s.date)}</span>
+                                    </div>
+                                    <h3 class="text-base font-bold text-milk-text">${escapeHtml(s.title)}</h3>
+                                    <p class="text-xs text-milk-muted">${escapeHtml(s.meta || '教育訓練場次')} ・ 測驗 ${qCount} 題（及格 ${s.passScore} 分）</p>
+                                </div>
+                                <div class="w-5 h-5 rounded-full border-2 mt-1 flex items-center justify-center shrink-0 ${
+                                    selected ? 'border-morandi bg-morandi' : 'border-milk-muted/40'
+                                }">
+                                    ${selected ? '<span class="w-2 h-2 rounded-full bg-white"></span>' : ''}
+                                </div>
+                            </div>
+                        </div>
+                    `;
+                }).join('');
+
+                nextBtn.disabled = !state.front.selectedSessionId;
+            }
+
+            function goFrontStep(targetStep) {
+                if (targetStep === 2 && !state.front.selectedSessionId) {
+                    showToast('請先選擇今日的教育訓練場次', 'error');
+                    return;
+                }
+                if (targetStep === 3) {
+                    const checked = document.getElementById('front-identity-confirm').checked;
+                    if (!state.front.verifiedEmployee || !checked) {
+                        showToast('請先查詢有效工號並勾選確認工號、部門與姓名相符', 'error');
+                        return;
+                    }
+                }
+                state.front.step = targetStep;
+                renderFrontPanel();
+                window.scrollTo({ top: 0, behavior: 'smooth' });
+            }
+
+            function renderFrontStep2() {
+                const session = state.sessions.find(s => s.id === state.front.selectedSessionId);
+                if (!session) {
+                    goFrontStep(1);
+                    return;
+                }
+                document.getElementById('front-selected-session-label').textContent = `${session.title}（${session.date}）`;
+
+                const input = document.getElementById('front-emp-id-input');
+                if (state.front.verifiedEmployee) {
+                    input.value = state.front.verifiedEmployee.id;
+                    handleEmployeeLookup(false);
+                    document.getElementById('front-identity-confirm').checked = true;
+                } else {
+                    document.getElementById('front-lookup-box').classList.add('hidden');
+                    document.getElementById('front-identity-confirm').checked = false;
+                }
+                updateStep2NextButton();
+            }
+
+            function handleEmployeeLookup(showNotifyIfEmpty = false) {
+                const input = document.getElementById('front-emp-id-input');
+                const queryId = input.value.trim().toUpperCase();
+                const box = document.getElementById('front-lookup-box');
+                const notFoundBox = document.getElementById('front-emp-not-found');
+                const foundBox = document.getElementById('front-emp-found');
+                const confirmCheckbox = document.getElementById('front-identity-confirm');
+
+                state.front.verifiedEmployee = null;
+                confirmCheckbox.checked = false;
+                updateStep2NextButton();
+
+                if (!queryId) {
+                    box.classList.add('hidden');
+                    if (showNotifyIfEmpty) showToast('請先輸入員工工號', 'error');
+                    return;
+                }
+
+                const matched = state.employees.find(e => String(e.id).trim().toUpperCase() === queryId);
+                box.classList.remove('hidden');
+
+                if (!matched) {
+                    notFoundBox.classList.remove('hidden');
+                    foundBox.classList.add('hidden');
+                    return;
+                }
+
+                notFoundBox.classList.add('hidden');
+                foundBox.classList.remove('hidden');
+
+                document.getElementById('found-emp-id').textContent = matched.id;
+                document.getElementById('found-emp-dept').textContent = matched.dept;
+                document.getElementById('found-emp-name').textContent = matched.name;
+                state.front.verifiedEmployee = { ...matched };
+            }
+
+            function updateStep2NextButton() {
+                const checked = document.getElementById('front-identity-confirm').checked;
+                document.getElementById('front-next-2').disabled = !(state.front.verifiedEmployee && checked);
+            }
+
+            function updateQuizProgress() {
+                const session = state.sessions.find(s => s.id === state.front.selectedSessionId);
+                const total = session?.questions?.length || 0;
+                let answered = 0;
+                if (session && Array.isArray(session.questions)) {
+                    session.questions.forEach(q => {
+                        if (document.querySelector(`input[name="ans_${q.id}"]:checked`)) answered++;
+                    });
+                }
+                document.getElementById('quiz-progress-text').textContent = `已作答 ${answered} / ${total} 題`;
+            }
+
+            function renderFrontStep3() {
+                const session = state.sessions.find(s => s.id === state.front.selectedSessionId);
+                const emp = state.front.verifiedEmployee;
+                if (!session || !emp) {
+                    goFrontStep(1);
+                    return;
+                }
+
+                const liveQuestions = Array.isArray(session.questions) ? session.questions : [];
+                document.getElementById('quiz-title').textContent = session.title;
+                document.getElementById('quiz-emp-summary').textContent = `${emp.dept}・${emp.name}（${emp.id}）`;
+                document.getElementById('quiz-pass-summary').textContent = `及格標準：${session.passScore} 分`;
+
+                const container = document.getElementById('front-quiz-questions');
+                if (liveQuestions.length === 0) {
+                    container.innerHTML = `
+                        <div class="p-6 rounded-2xl border border-dashed border-milk-border bg-milk-bg/60 text-center space-y-2">
+                            <p class="text-sm font-bold text-milk-text">本場次尚未設定測驗題目</p>
+                            <p class="text-xs text-milk-muted">點擊下方「送出測驗與簽到」即可直接完成簽到（預設 100 分）。</p>
+                        </div>
+                    `;
+                    updateQuizProgress();
+                    return;
+                }
+
+                const labels = ['A', 'B', 'C', 'D'];
+                container.innerHTML = liveQuestions.map((q, qIdx) => `
+                    <div class="p-4 sm:p-5 rounded-2xl border border-milk-border bg-milk-bg/40 space-y-3">
+                        <p class="text-sm sm:text-base font-bold text-milk-text leading-relaxed">
+                            <span class="text-morandi mr-1.5">第 ${qIdx + 1} 題.</span>${escapeHtml(q.text)}
+                        </p>
+                        <div class="space-y-2">
+                            ${q.options.map((opt, oIdx) => {
+                                const inputId = `q_${q.id}_opt_${oIdx}`;
+                                return `
+                                    <label for="${inputId}" class="block cursor-pointer">
+                                        <input type="radio" id="${inputId}" name="ans_${q.id}" value="${oIdx}" class="sr-only quiz-radio-input">
+                                        <div class="option-card p-3 rounded-xl border border-milk-border bg-milk-card flex items-center gap-3 transition">
+                                            <span class="option-dot w-4 h-4 rounded-full border-2 border-milk-muted/50 flex items-center justify-center shrink-0"></span>
+                                            <span class="text-xs sm:text-sm text-milk-text"><strong class="mr-1.5 text-morandi">${labels[oIdx]}.</strong>${escapeHtml(opt)}</span>
+                                        </div>
+                                    </label>
+                                `;
+                            }).join('')}
+                        </div>
+                    </div>
+                `).join('');
+
+                updateQuizProgress();
+            }
+
+            function submitFrontQuiz(event) {
+                event.preventDefault();
+                const session = state.sessions.find(s => s.id === state.front.selectedSessionId);
+                const emp = state.front.verifiedEmployee;
+                if (!session || !emp) return;
+
+                const questions = Array.isArray(session.questions) ? session.questions : [];
+                let correctCount = 0;
+                const analysis = [];
+                const optionLabels = ['A', 'B', 'C', 'D'];
+
+                for (let i = 0; i < questions.length; i++) {
+                    const q = questions[i];
+                    const chosenEl = document.querySelector(`input[name="ans_${q.id}"]:checked`);
+                    if (!chosenEl) {
+                        showToast(`請先作答第 ${i + 1} 題`, 'error');
+                        return;
+                    }
+                    const chosenIdx = parseInt(chosenEl.value, 10);
+                    const isCorrect = chosenIdx === q.answer;
+                    if (isCorrect) correctCount++;
+
+                    analysis.push({
+                        index: i + 1,
+                        questionText: q.text,
+                        chosenLabel: `${optionLabels[chosenIdx]}. ${q.options[chosenIdx]}`,
+                        correctLabel: `${optionLabels[q.answer]}. ${q.options[q.answer]}`,
+                        isCorrect
+                    });
+                }
+
+                const score = questions.length > 0 ? Math.round((correctCount / questions.length) * 100) : 100;
+                const passed = score >= (session.passScore ?? 80);
+                const timestamp = formatNowTimestamp();
+
+                const record = {
+                    id: 'rec-' + Date.now() + '-' + Math.random().toString(36).slice(2, 6),
+                    timestamp,
+                    sessionId: session.id,
+                    sessionTitle: session.title,
+                    empDept: emp.dept,
+                    empId: emp.id,
+                    empName: emp.name,
+                    score,
+                    passed
+                };
+
+                state.records.unshift(record);
+                saveAllData(true, '新增簽到測驗紀錄');
+
+                state.front.lastResult = {
+                    score,
+                    passed,
+                    correctCount,
+                    totalCount: questions.length,
+                    sessionTitle: session.title,
+                    empDept: emp.dept,
+                    empId: emp.id,
+                    empName: emp.name,
+                    timestamp,
+                    analysis
+                };
+
+                state.front.step = 4;
+                renderFrontPanel();
+                window.scrollTo({ top: 0, behavior: 'smooth' });
+                showToast('已完成簽到與測驗，成績已儲存', 'success');
+            }
+
+            function renderFrontStep4() {
+                const res = state.front.lastResult;
+                if (!res) {
+                    goFrontStep(1);
+                    return;
+                }
+
+                const iconBox = document.getElementById('result-icon-box');
+                const badge = document.getElementById('result-pass-badge');
+
+                if (res.passed) {
+                    iconBox.className = 'w-16 h-16 rounded-full mx-auto flex items-center justify-center mb-4 bg-earth-successBg text-earth-success';
+                    iconBox.innerHTML = `<svg class="w-8 h-8" fill="none" stroke="currentColor" stroke-width="2.5" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M5 13l4 4L19 7"></path></svg>`;
+                    badge.className = 'px-2.5 py-0.5 rounded-full text-xs font-bold bg-earth-successBg text-earth-success';
+                    badge.textContent = '及格通過';
+                } else {
+                    iconBox.className = 'w-16 h-16 rounded-full mx-auto flex items-center justify-center mb-4 bg-earth-dangerBg text-earth-danger';
+                    iconBox.innerHTML = `<svg class="w-8 h-8" fill="none" stroke="currentColor" stroke-width="2.5" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M12 9v2m0 4h.01M5.07 19h13.86c1.54 0 2.5-1.67 1.73-3L13.73 4c-.77-1.33-2.69-1.33-3.46 0L3.34 16c-.77 1.33.19 3 1.73 3z"></path></svg>`;
+                    badge.className = 'px-2.5 py-0.5 rounded-full text-xs font-bold bg-earth-dangerBg text-earth-danger';
+                    badge.textContent = '未達及格標準';
+                }
+
+                document.getElementById('result-score-val').textContent = res.score;
+                document.getElementById('result-session-val').textContent = res.sessionTitle;
+                document.getElementById('result-emp-val').textContent = `${res.empDept}・${res.empName}（${res.empId}）`;
+                document.getElementById('result-correct-val').textContent = `${res.correctCount} / ${res.totalCount} 題`;
+                document.getElementById('result-time-val').textContent = res.timestamp;
+
+                const analysisList = document.getElementById('result-analysis-list');
+                if (!res.analysis || res.analysis.length === 0) {
+                    analysisList.innerHTML = `<p class="text-milk-muted">本場次無測驗題目，已完成簽到。</p>`;
+                } else {
+                    analysisList.innerHTML = res.analysis.map(item => `
+                        <div class="p-3 rounded-xl bg-milk-card border border-milk-border space-y-1">
+                            <div class="flex items-start justify-between gap-2">
+                                <p class="font-bold text-milk-text">Q${item.index}. ${escapeHtml(item.questionText)}</p>
+                                <span class="px-2 py-0.5 rounded text-[11px] font-bold shrink-0 ${
+                                    item.isCorrect ? 'bg-earth-successBg text-earth-success' : 'bg-earth-dangerBg text-earth-danger'
+                                }">${item.isCorrect ? '答對' : '答錯'}</span>
+                            </div>
+                            <p class="text-milk-muted">您的作答：<span class="${item.isCorrect ? 'text-earth-success font-semibold' : 'text-earth-danger font-semibold'}">${escapeHtml(item.chosenLabel)}</span></p>
+                            ${!item.isCorrect ? `<p class="text-earth-success font-semibold">正確答案：${escapeHtml(item.correctLabel)}</p>` : ''}
+                        </div>
+                    `).join('');
+                }
+            }
+
+            // =========================================================
+            // 6. 人資管理後台：四大分頁與完整功能
+            // =========================================================
+            function switchAdminTab(tabName) {
+                state.adminTab = tabName;
+                const allTabs = ['sessions', 'employees', 'records', 'share'];
+                allTabs.forEach(t => {
+                    const btn = document.getElementById(`tab-btn-${t}`);
+                    const panel = document.getElementById(`admin-tab-${t}`);
+                    if (!btn || !panel) return;
+                    if (t === tabName) {
+                        btn.className = 'px-4 py-2 rounded-xl text-xs sm:text-sm font-semibold bg-morandi text-white transition';
+                        panel.classList.remove('hidden');
+                    } else {
+                        btn.className = 'px-4 py-2 rounded-xl text-xs sm:text-sm font-medium bg-milk-subtle text-milk-muted hover:text-milk-text transition';
+                        panel.classList.add('hidden');
+                    }
+                });
+                renderAdminPanel();
+            }
+
+            function renderAdminPanel() {
+                if (!state.editingSessionId && state.sessions.length > 0) {
+                    state.editingSessionId = state.sessions[0].id;
+                }
+                renderAdminSessionList();
+                renderAdminQuestionList();
+                renderEmployeeList();
+                refreshRecordFilterSelect();
+                renderRecordsList();
+                renderShareAndSettingsTab();
+            }
+
+            function showSessionUpdateBanner(sessionTitle) {
+                const banner = document.getElementById('session-update-banner');
+                const textEl = document.getElementById('session-update-banner-text');
+                if (!banner || !textEl) return;
+                textEl.textContent = `場次「${sessionTitle}」已儲存更新並同步至學員前台與 QR Code (${formatShortTime()})`;
+                banner.classList.remove('hidden');
+            }
+
+            // --- ① 場次與題庫管理 ---
+            function handleAddSession(event) {
+                event.preventDefault();
+                const title = document.getElementById('new-sess-title').value.trim();
+                const date = document.getElementById('new-sess-date').value;
+                const passScore = Math.min(100, Math.max(0, parseInt(document.getElementById('new-sess-pass').value, 10) || 80));
+                const meta = document.getElementById('new-sess-meta').value.trim();
+                if (!title || !date) return;
+
+                const newSess = {
+                    id: 'sess-' + Date.now(),
+                    title,
+                    date,
+                    meta,
+                    passScore,
+                    active: true,
+                    questions: []
+                };
+
+                state.sessions.unshift(newSess);
+                state.editingSessionId = newSess.id;
+                state.justUpdatedSessionId = newSess.id;
+                saveAllData(true, `新增場次：${title}`);
+
+                event.target.reset();
+                document.getElementById('new-sess-pass').value = '80';
+                document.getElementById('new-sess-date').value = new Date().toISOString().slice(0, 10);
+                renderAdminSessionList();
+                renderAdminQuestionList();
+                showSessionUpdateBanner(title);
+                showToast('已建立場次並同步至學員前台', 'success');
+            }
+
+            function openEditSessionModal(sessionId) {
+                const sess = state.sessions.find(s => s.id === sessionId);
+                if (!sess) return;
+                document.getElementById('edit-sess-id').value = sess.id;
+                document.getElementById('edit-sess-title').value = sess.title;
+                document.getElementById('edit-sess-date').value = sess.date;
+                document.getElementById('edit-sess-pass').value = sess.passScore;
+                document.getElementById('edit-sess-meta').value = sess.meta || '';
+                document.getElementById('edit-sess-active').checked = !!sess.active;
+
+                const pill = document.getElementById('edit-sess-dirty-pill');
+                if (pill) {
+                    pill.className = 'px-2.5 py-1 rounded-full text-[11px] font-bold bg-earth-successBg text-earth-success shrink-0';
+                    pill.textContent = '✓ 已載入資料';
+                }
+                openModalById('modal-edit-session');
+            }
+
+            function submitEditSession(event) {
+                event.preventDefault();
+                const id = document.getElementById('edit-sess-id').value;
+                const sess = state.sessions.find(s => s.id === id);
+                if (!sess) return;
+
+                sess.title = document.getElementById('edit-sess-title').value.trim();
+                sess.date = document.getElementById('edit-sess-date').value;
+                sess.passScore = Math.min(100, Math.max(0, parseInt(document.getElementById('edit-sess-pass').value, 10) || 80));
+                sess.meta = document.getElementById('edit-sess-meta').value.trim();
+                sess.active = document.getElementById('edit-sess-active').checked;
+
+                state.editingSessionId = sess.id;
+                state.justUpdatedSessionId = sess.id;
+                saveAllData(true, `更新場次：${sess.title}`);
+
+                closeModalById('modal-edit-session');
+                renderAdminSessionList();
+                renderAdminQuestionList();
+                showSessionUpdateBanner(sess.title);
+                showToast(`場次「${sess.title}」已儲存更新`, 'success');
+            }
+
+            function renderAdminSessionList() {
+                const container = document.getElementById('admin-session-list');
+                if (!container) return;
+                if (state.sessions.length === 0) {
+                    container.innerHTML = `<p class="text-xs text-milk-muted text-center py-6">尚無場次，請於上方建立。</p>`;
+                    return;
+                }
+
+                container.innerHTML = state.sessions.map(s => {
+                    const activeEdit = s.id === state.editingSessionId;
+                    const justUpdated = s.id === state.justUpdatedSessionId;
+                    const qCount = Array.isArray(s.questions) ? s.questions.length : 0;
+                    return `
+                        <div data-edit-select-session="${escapeHtml(s.id)}"
+                            class="p-3.5 rounded-xl border-2 cursor-pointer transition ${
+                                activeEdit ? 'border-morandi bg-morandi-light/50' : 'border-milk-border bg-milk-bg/40 hover:bg-milk-card'
+                            } ${justUpdated ? 'card-just-updated' : ''}">
+                            <div class="flex items-start justify-between gap-2">
+                                <div>
+                                    <h4 class="text-sm font-bold text-milk-text">${escapeHtml(s.title)}</h4>
+                                    <p class="text-xs text-milk-muted mt-1">${escapeHtml(s.date)} ・ ${qCount} 題 ・ 及格 ${s.passScore} 分</p>
+                                    ${s.meta ? `<p class="text-[11px] text-milk-muted mt-0.5">${escapeHtml(s.meta)}</p>` : ''}
+                                </div>
+                            </div>
+                            <div class="flex flex-wrap items-center justify-between gap-1.5 mt-3 pt-2.5 border-t border-milk-border">
+                                <button type="button" data-toggle-session="${escapeHtml(s.id)}"
+                                    class="px-2.5 py-1 rounded-lg text-xs font-semibold transition ${
+                                        s.active ? 'bg-earth-successBg text-earth-success' : 'bg-milk-subtle text-milk-muted'
+                                    }">
+                                    ${s.active ? '● 開放簽到' : '○ 關閉簽到'}
+                                </button>
+                                <div class="flex items-center gap-1">
+                                    <button type="button" data-open-edit-session="${escapeHtml(s.id)}"
+                                        class="px-2.5 py-1 rounded-lg text-xs font-bold bg-white border border-morandi-border text-morandi hover:bg-morandi hover:text-white transition">
+                                        修改場次
+                                    </button>
+                                    <button type="button" data-delete-session="${escapeHtml(s.id)}"
+                                        class="px-2 py-1 rounded-lg text-xs text-milk-muted hover:text-earth-danger transition">
+                                        刪除
+                                    </button>
+                                </div>
+                            </div>
+                        </div>
+                    `;
+                }).join('');
+
+                if (state.justUpdatedSessionId) {
+                    setTimeout(() => { state.justUpdatedSessionId = null; }, 1600);
+                }
+            }
+
+            function renderAdminQuestionList() {
+                const sess = state.sessions.find(s => s.id === state.editingSessionId);
+                const titleEl = document.getElementById('question-editor-session-title');
+                const countEl = document.getElementById('question-editor-count');
+                const formEl = document.getElementById('add-question-form');
+                const listEl = document.getElementById('admin-question-list');
+
+                if (!sess) {
+                    titleEl.textContent = '請先建立或選擇場次';
+                    countEl.textContent = '0 題';
+                    formEl.classList.add('hidden');
+                    listEl.innerHTML = '';
+                    return;
+                }
+
+                formEl.classList.remove('hidden');
+                titleEl.textContent = sess.title;
+                const questions = Array.isArray(sess.questions) ? sess.questions : [];
+                countEl.textContent = `共 ${questions.length} 題`;
+
+                if (questions.length === 0) {
+                    listEl.innerHTML = `<div class="p-6 text-center rounded-xl border border-dashed border-milk-border text-xs text-milk-muted">此場次尚未有題目，請使用上方表單新增。</div>`;
+                    return;
+                }
+
+                const labels = ['A', 'B', 'C', 'D'];
+                listEl.innerHTML = questions.map((q, idx) => `
+                    <div class="p-4 rounded-xl border border-milk-border bg-milk-bg/40 space-y-2.5">
+                        <div class="flex items-start justify-between gap-2">
+                            <p class="text-sm font-bold text-milk-text"><span class="text-morandi mr-1">Q${idx + 1}.</span>${escapeHtml(q.text)}</p>
+                            <div class="flex items-center gap-1 shrink-0">
+                                <button type="button" data-edit-q-sess="${escapeHtml(sess.id)}" data-edit-q-id="${escapeHtml(q.id)}"
+                                    class="px-2.5 py-1 rounded-lg text-xs font-semibold text-morandi hover:bg-morandi-light transition">修改</button>
+                                <button type="button" data-del-q-sess="${escapeHtml(sess.id)}" data-del-q-id="${escapeHtml(q.id)}"
+                                    class="px-2 py-1 rounded-lg text-xs text-milk-muted hover:text-earth-danger transition">刪除</button>
+                            </div>
+                        </div>
+                        <div class="grid grid-cols-1 sm:grid-cols-2 gap-1.5 text-xs">
+                            ${q.options.map((opt, oIdx) => `
+                                <div class="px-2.5 py-1.5 rounded-lg border ${
+                                    oIdx === q.answer
+                                        ? 'bg-earth-successBg border-earth-success/40 text-earth-success font-bold'
+                                        : 'bg-milk-card border-milk-border text-milk-muted'
+                                }">
+                                    ${labels[oIdx]}. ${escapeHtml(opt)} ${oIdx === q.answer ? '✓' : ''}
+                                </div>
+                            `).join('')}
+                        </div>
+                    </div>
+                `).join('');
+            }
+
+            function handleAddQuestion(event) {
+                event.preventDefault();
+                const sess = state.sessions.find(s => s.id === state.editingSessionId);
+                if (!sess) return;
+
+                const text = document.getElementById('new-q-text').value.trim();
+                const opts = [0, 1, 2, 3].map(i => document.getElementById(`new-q-opt${i}`).value.trim());
+                const answer = parseInt(document.getElementById('new-q-ans').value, 10);
+                if (!text || opts.some(o => !o)) return;
+
+                if (!Array.isArray(sess.questions)) sess.questions = [];
+                sess.questions.push({
+                    id: 'q-' + Date.now() + '-' + Math.random().toString(36).slice(2, 5),
+                    text,
+                    options: opts,
+                    answer
+                });
+
+                saveAllData(true, `新增題目：${sess.title}`);
+                event.target.reset();
+                renderAdminSessionList();
+                renderAdminQuestionList();
+                showSessionUpdateBanner(sess.title);
+                showToast('已加入測驗題目並更新同步網址', 'success');
+            }
+
+            function openEditQuestionModal(sessionId, questionId) {
+                const sess = state.sessions.find(s => s.id === sessionId);
+                const q = sess?.questions?.find(item => item.id === questionId);
+                if (!sess || !q) return;
+
+                document.getElementById('edit-q-session-id').value = sessionId;
+                document.getElementById('edit-q-id').value = questionId;
+                document.getElementById('edit-q-text').value = q.text;
+                [0, 1, 2, 3].forEach(i => {
+                    document.getElementById(`edit-q-opt${i}`).value = q.options[i] || '';
+                });
+                document.getElementById('edit-q-ans').value = String(q.answer);
+
+                const pill = document.getElementById('edit-q-dirty-pill');
+                if (pill) {
+                    pill.className = 'px-2.5 py-1 rounded-full text-[11px] font-bold bg-earth-successBg text-earth-success';
+                    pill.textContent = '✓ 已載入題目';
+                }
+                openModalById('modal-edit-question');
+            }
+
+            function submitEditQuestion(event) {
+                event.preventDefault();
+                const sessionId = document.getElementById('edit-q-session-id').value;
+                const questionId = document.getElementById('edit-q-id').value;
+                const sess = state.sessions.find(s => s.id === sessionId);
+                const q = sess?.questions?.find(item => item.id === questionId);
+                if (!sess || !q) return;
+
+                q.text = document.getElementById('edit-q-text').value.trim();
+                q.options = [0, 1, 2, 3].map(i => document.getElementById(`edit-q-opt${i}`).value.trim());
+                q.answer = parseInt(document.getElementById('edit-q-ans').value, 10);
+
+                saveAllData(true, `更新題目：${sess.title}`);
+                closeModalById('modal-edit-question');
+                renderAdminQuestionList();
+                showSessionUpdateBanner(sess.title);
+                showToast('測驗題目已儲存更新並同步', 'success');
+            }
+
+            // --- ② 員工基本資料管理（含完整修改、刪除與 Excel/CSV 解析） ---
+            function upsertEmployee(emp) {
+                const idx = state.employees.findIndex(e => String(e.id).trim().toUpperCase() === emp.id.toUpperCase());
+                if (idx > -1) state.employees[idx] = emp;
+                else state.employees.unshift(emp);
+            }
+
+            function handleAddSingleEmployee(event) {
+                event.preventDefault();
+                const dept = document.getElementById('add-emp-dept').value.trim();
+                const id = document.getElementById('add-emp-id').value.trim().toUpperCase();
+                const name = document.getElementById('add-emp-name').value.trim();
+                if (!dept || !id || !name) return;
+
+                upsertEmployee({ dept, id, name });
+                saveAllData(true, '新增員工資料');
+                event.target.reset();
+                renderEmployeeList();
+                showToast(`已儲存員工：${dept} ${name} (${id})`, 'success');
+            }
+
+            function openEditEmployeeModal(empId) {
+                const emp = state.employees.find(e => String(e.id) === String(empId));
+                if (!emp) return;
+                document.getElementById('edit-emp-old-id').value = emp.id;
+                document.getElementById('edit-emp-dept').value = emp.dept;
+                document.getElementById('edit-emp-id').value = emp.id;
+                document.getElementById('edit-emp-name').value = emp.name;
+                openModalById('modal-edit-employee');
+            }
+
+            function submitEditEmployee(event) {
+                event.preventDefault();
+                const oldId = document.getElementById('edit-emp-old-id').value;
+                const dept = document.getElementById('edit-emp-dept').value.trim();
+                const newId = document.getElementById('edit-emp-id').value.trim().toUpperCase();
+                const name = document.getElementById('edit-emp-name').value.trim();
+                if (!dept || !newId || !name) return;
+
+                const idx = state.employees.findIndex(e => String(e.id) === String(oldId));
+                if (idx > -1) {
+                    state.employees[idx] = { dept, id: newId, name };
+                } else {
+                    upsertEmployee({ dept, id: newId, name });
+                }
+
+                saveAllData(true, '修改員工資料');
+                closeModalById('modal-edit-employee');
+                renderEmployeeList();
+                showToast(`已更新員工資料：${dept} ${name} (${newId})`, 'success');
+            }
+
+            function deleteEmployeeById(empId) {
+                openConfirmModal('刪除員工資料', `確定要刪除工號「${empId}」的員工資料嗎？`, () => {
+                    state.employees = state.employees.filter(e => String(e.id) !== String(empId));
+                    saveAllData(true, '刪除員工資料');
+                    renderEmployeeList();
+                    showToast('已刪除該筆員工資料', 'info');
+                });
+            }
+
+            function parseRowByOrder(cells, mode = 'auto') {
+                const cleaned = cells.map(c => String(c ?? '').trim()).filter(Boolean);
+                if (cleaned.length < 3) return null;
+
+                const headers = ['部門', '所屬部門', '工號', '員工工號', '姓名', '員工姓名'];
+                if (cleaned.some(c => headers.includes(c))) return null;
+
+                let dept = '', id = '', name = '';
+                if (mode === 'dept_id_name') {
+                    [dept, id, name] = cleaned;
+                } else if (mode === 'id_dept_name') {
+                    [id, dept, name] = cleaned;
+                } else {
+                    const looksLikeId = (val) => /^[A-Za-z0-9\-_]+$/.test(val);
+                    if (!looksLikeId(cleaned[0]) && looksLikeId(cleaned[1])) {
+                        [dept, id, name] = cleaned;
+                    } else {
+                        [id, dept, name] = cleaned;
+                    }
+                }
+
+                id = id.toUpperCase();
+                if (!dept || !id || !name) return null;
+                return { dept, id, name };
+            }
+
+            function updateImportPreview() {
+                const raw = document.getElementById('emp-paste-textarea').value.trim();
+                const mode = document.getElementById('emp-order-select').value;
+                const previewBox = document.getElementById('emp-import-preview');
+                const summaryEl = document.getElementById('emp-preview-summary');
+                const tbody = document.getElementById('emp-preview-tbody');
+
+                if (!raw) {
+                    state.pendingImportRows = [];
+                    previewBox.classList.add('hidden');
+                    return;
+                }
+
+                const mapById = new Map();
+                const lines = raw.split(/\r?\n/);
+
+                lines.forEach(line => {
+                    const t = line.trim();
+                    if (!t) return;
+                    const cols = t.includes('\t')
+                        ? t.split('\t')
+                        : (t.includes(',') || t.includes('，'))
+                            ? t.split(/,|，/)
+                            : t.split(/\s+/);
+                    const parsed = parseRowByOrder(cols, mode);
+                    if (parsed) mapById.set(parsed.id, parsed);
+                });
+
+                state.pendingImportRows = Array.from(mapById.values());
+                previewBox.classList.remove('hidden');
+                summaryEl.textContent = `解析結果預覽（共 ${state.pendingImportRows.length} 筆）`;
+
+                if (state.pendingImportRows.length === 0) {
+                    tbody.innerHTML = `<tr><td colspan="3" class="py-2 px-2.5 text-earth-danger">未偵測到有效「部門、工號、姓名」三欄資料</td></tr>`;
+                    return;
+                }
+
+                tbody.innerHTML = state.pendingImportRows.slice(0, 6).map(r => `
+                    <tr>
+                        <td class="py-1.5 px-2.5">${escapeHtml(r.dept)}</td>
+                        <td class="py-1.5 px-2.5 font-mono font-bold text-morandi">${escapeHtml(r.id)}</td>
+                        <td class="py-1.5 px-2.5 font-medium">${escapeHtml(r.name)}</td>
+                    </tr>
+                `).join('');
+            }
+
+            function clearImportDraft() {
+                state.pendingImportRows = [];
+                document.getElementById('emp-paste-textarea').value = '';
+                document.getElementById('emp-file-input').value = '';
+                document.getElementById('emp-import-preview').classList.add('hidden');
+            }
+
+            function handleEmployeeFileUpload(event) {
+                const file = event.target.files[0];
+                if (!file) return;
+
+                const reader = new FileReader();
+                const isCsv = file.name.toLowerCase().endsWith('.csv');
+
+                reader.onload = (e) => {
+                    try {
+                        let tsvText = '';
+                        if (isCsv) {
+                            const buf = e.target.result;
+                            let text = new TextDecoder('utf-8').decode(buf);
+                            if (text.includes('\uFFFD')) {
+                                text = new TextDecoder('big5').decode(buf);
+                            }
+                            if (typeof XLSX !== 'undefined') {
+                                const wb = XLSX.read(text, { type: 'string' });
+                                const sheet = wb.Sheets[wb.SheetNames[0]];
+                                const rows = XLSX.utils.sheet_to_json(sheet, { header: 1 });
+                                tsvText = rows
+                                    .filter(r => Array.isArray(r) && r.length >= 3)
+                                    .map(r => `${r[0] ?? ''}\t${r[1] ?? ''}\t${r[2] ?? ''}`)
+                                    .join('\n');
+                            } else {
+                                tsvText = text;
+                            }
+                        } else {
+                            if (typeof XLSX === 'undefined') {
+                                showToast('Excel 解析元件未載入，請改用 .csv 或直接複製貼上', 'error');
+                                return;
+                            }
+                            const data = new Uint8Array(e.target.result);
+                            const workbook = XLSX.read(data, { type: 'array' });
+                            const sheet = workbook.Sheets[workbook.SheetNames[0]];
+                            const rows = XLSX.utils.sheet_to_json(sheet, { header: 1 });
+                            tsvText = rows
+                                .filter(r => Array.isArray(r) && r.length >= 3)
+                                .map(r => `${r[0] ?? ''}\t${r[1] ?? ''}\t${r[2] ?? ''}`)
+                                .join('\n');
+                        }
+
+                        document.getElementById('emp-paste-textarea').value = tsvText;
+                        updateImportPreview();
+                        showToast(`已載入檔案「${file.name}」，請確認預覽後匯入`, 'info');
+                    } catch (err) {
+                        console.error('匯入檔案失敗：', err);
+                        showToast('無法解析檔案，請確認為 .xlsx、.xls 或 .csv', 'error');
+                    }
+                };
+
+                reader.readAsArrayBuffer(file);
+            }
+
+            function confirmImportEmployees() {
+                if (state.pendingImportRows.length === 0) {
+                    updateImportPreview();
+                }
+                if (state.pendingImportRows.length === 0) {
+                    showToast('請先貼上資料或上傳檔案', 'error');
+                    return;
+                }
+
+                const count = state.pendingImportRows.length;
+                state.pendingImportRows.forEach(emp => upsertEmployee(emp));
+                saveAllData(true, '批次匯入員工名冊');
+                clearImportDraft();
+                renderEmployeeList();
+                showToast(`已匯入 ${count} 筆員工基本資料並同步`, 'success');
+            }
+
+            function downloadSampleCsvTemplate() {
+                const rows = [
+                    ['部門', '工號', '姓名'],
+                    ['人資處', '1150202', '温子瑩'],
+                    ['製造一部', '1005', '張志明'],
+                    ['研發部', '1006', '林雅婷']
+                ];
+                const csv = '\uFEFF' + rows.map(r => r.join(',')).join('\n');
+                const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+                const url = URL.createObjectURL(blob);
+                const a = document.createElement('a');
+                a.href = url;
+                a.download = '員工名冊匯入範本.csv';
+                document.body.appendChild(a);
+                a.click();
+                document.body.removeChild(a);
+                URL.revokeObjectURL(url);
+            }
+
+            function renderEmployeeList() {
+                const tbody = document.getElementById('admin-emp-tbody');
+                const filterInput = document.getElementById('emp-filter-input');
+                if (!tbody) return;
+                const kw = (filterInput ? filterInput.value : '').trim().toLowerCase();
+
+                const list = state.employees.filter(e =>
+                    String(e.dept).toLowerCase().includes(kw) ||
+                    String(e.id).toLowerCase().includes(kw) ||
+                    String(e.name).toLowerCase().includes(kw)
+                );
+
+                document.getElementById('emp-list-count').textContent = `共 ${state.employees.length} 位員工${kw ? `（顯示 ${list.length} 筆）` : ''}`;
+
+                if (list.length === 0) {
+                    tbody.innerHTML = `<tr><td colspan="4" class="py-8 text-center text-xs text-milk-muted">查無符合的員工資料</td></tr>`;
+                    return;
+                }
+
+                tbody.innerHTML = list.map(emp => `
+                    <tr class="hover:bg-milk-bg/50 transition">
+                        <td class="py-2.5 px-4 text-milk-text">${escapeHtml(emp.dept)}</td>
+                        <td class="py-2.5 px-4 font-mono font-bold text-morandi">${escapeHtml(emp.id)}</td>
+                        <td class="py-2.5 px-4 font-medium text-milk-text">${escapeHtml(emp.name)}</td>
+                        <td class="py-2.5 px-4 text-right whitespace-nowrap space-x-1">
+                            <button type="button" data-edit-emp="${escapeHtml(emp.id)}"
+                                class="px-2.5 py-1 rounded-lg text-xs font-semibold text-morandi hover:bg-morandi-light transition">修改</button>
+                            <button type="button" data-del-emp="${escapeHtml(emp.id)}"
+                                class="px-2 py-1 rounded-lg text-xs text-milk-muted hover:text-earth-danger transition">刪除</button>
+                        </td>
+                    </tr>
+                `).join('');
+            }
+
+            // --- ③ 簽到與測驗紀錄報表（補齊篩選、統計、修改、刪除與 UTF-8 BOM CSV 匯出） ---
+            function refreshRecordFilterSelect() {
+                const sel = document.getElementById('record-filter-session');
+                if (!sel) return;
+                const currentVal = sel.value || 'ALL';
+                const options = [`<option value="ALL">全部教育訓練場次</option>`];
+                state.sessions.forEach(s => {
+                    options.push(`<option value="${escapeHtml(s.id)}">${escapeHtml(s.title)}</option>`);
+                });
+                sel.innerHTML = options.join('');
+                if ([...sel.options].some(o => o.value === currentVal)) {
+                    sel.value = currentVal;
+                }
+            }
+
+            function getFilteredRecords() {
+                const sessFilter = document.getElementById('record-filter-session')?.value || 'ALL';
+                const kw = (document.getElementById('record-filter-keyword')?.value || '').trim().toLowerCase();
+
+                return state.records.filter(r => {
+                    const matchSess = sessFilter === 'ALL' || r.sessionId === sessFilter;
+                    const matchKw = !kw ||
+                        String(r.empId).toLowerCase().includes(kw) ||
+                        String(r.empDept).toLowerCase().includes(kw) ||
+                        String(r.empName).toLowerCase().includes(kw) ||
+                        String(r.sessionTitle).toLowerCase().includes(kw);
+                    return matchSess && matchKw;
+                });
+            }
+
+            function renderRecordsList() {
+                const tbody = document.getElementById('admin-records-tbody');
+                if (!tbody) return;
+                const list = getFilteredRecords();
+
+                const total = list.length;
+                const passCount = list.filter(r => r.passed).length;
+                const passRate = total > 0 ? Math.round((passCount / total) * 100) : 0;
+                const avgScore = total > 0 ? Math.round(list.reduce((acc, cur) => acc + (Number(cur.score) || 0), 0) / total) : 0;
+
+                document.getElementById('stat-attendance-count').textContent = `${total} 人次`;
+                document.getElementById('stat-pass-rate').textContent = `${passCount} 人 (${passRate}%)`;
+                document.getElementById('stat-avg-score').textContent = `${avgScore} 分`;
+
+                if (list.length === 0) {
+                    tbody.innerHTML = `<tr><td colspan="8" class="py-8 text-center text-xs text-milk-muted">目前尚無符合條件的簽到與測驗紀錄</td></tr>`;
+                    return;
+                }
+
+                tbody.innerHTML = list.map(r => `
+                    <tr class="hover:bg-milk-bg/50 transition">
+                        <td class="py-2.5 px-4 font-mono text-xs text-milk-muted whitespace-nowrap">${escapeHtml(r.timestamp)}</td>
+                        <td class="py-2.5 px-4 text-xs font-medium text-milk-text">${escapeHtml(r.sessionTitle)}</td>
+                        <td class="py-2.5 px-4 text-xs text-milk-text">${escapeHtml(r.empDept)}</td>
+                        <td class="py-2.5 px-4 font-mono text-xs font-bold text-morandi">${escapeHtml(r.empId)}</td>
+                        <td class="py-2.5 px-4 text-xs font-semibold text-milk-text">${escapeHtml(r.empName)}</td>
+                        <td class="py-2.5 px-4 text-center font-bold text-sm text-milk-text">${r.score}</td>
+                        <td class="py-2.5 px-4 text-center">
+                            <span class="px-2.5 py-0.5 rounded-full text-[11px] font-bold ${
+                                r.passed ? 'bg-earth-successBg text-earth-success' : 'bg-earth-dangerBg text-earth-danger'
+                            }">${r.passed ? '及格' : '未及格'}</span>
+                        </td>
+                        <td class="py-2.5 px-4 text-right whitespace-nowrap space-x-1">
+                            <button type="button" data-edit-rec="${escapeHtml(r.id)}"
+                                class="px-2.5 py-1 rounded-lg text-xs font-semibold text-morandi hover:bg-morandi-light transition">修改</button>
+                            <button type="button" data-del-rec="${escapeHtml(r.id)}"
+                                class="px-2 py-1 rounded-lg text-xs text-milk-muted hover:text-earth-danger transition">刪除</button>
+                        </td>
+                    </tr>
+                `).join('');
+            }
+
+            function openEditRecordModal(recId) {
+                const rec = state.records.find(r => r.id === recId);
+                if (!rec) return;
+                document.getElementById('edit-rec-id').value = rec.id;
+                document.getElementById('edit-rec-emp-id').value = rec.empId;
+                document.getElementById('edit-rec-emp-dept').value = rec.empDept;
+                document.getElementById('edit-rec-emp-name').value = rec.empName;
+                document.getElementById('edit-rec-score').value = rec.score;
+                document.getElementById('edit-rec-passed').value = rec.passed ? 'true' : 'false';
+                document.getElementById('edit-rec-time').value = rec.timestamp;
+                openModalById('modal-edit-record');
+            }
+
+            function submitEditRecord(event) {
+                event.preventDefault();
+                const id = document.getElementById('edit-rec-id').value;
+                const rec = state.records.find(r => r.id === id);
+                if (!rec) return;
+
+                rec.empId = document.getElementById('edit-rec-emp-id').value.trim().toUpperCase();
+                rec.empDept = document.getElementById('edit-rec-emp-dept').value.trim();
+                rec.empName = document.getElementById('edit-rec-emp-name').value.trim();
+                rec.score = Math.min(100, Math.max(0, parseInt(document.getElementById('edit-rec-score').value, 10) || 0));
+                rec.passed = document.getElementById('edit-rec-passed').value === 'true';
+                rec.timestamp = document.getElementById('edit-rec-time').value.trim();
+
+                saveAllData(true, '修改簽到測驗紀錄');
+                closeModalById('modal-edit-record');
+                renderRecordsList();
+                showToast('已更新簽到測驗紀錄', 'success');
+            }
+
+            function deleteRecordById(recId) {
+                openConfirmModal('刪除簽到紀錄', '確定要刪除這筆簽到與測驗紀錄嗎？', () => {
+                    state.records = state.records.filter(r => r.id !== recId);
+                    saveAllData(true, '刪除簽到測驗紀錄');
+                    renderRecordsList();
+                    showToast('已刪除該筆紀錄', 'info');
+                });
+            }
+
+            function exportRecordsCsv() {
+                const list = getFilteredRecords();
+                if (list.length === 0) {
+                    showToast('目前無可匯出的簽到紀錄', 'error');
+                    return;
+                }
+
+                const header = ['簽到時間', '訓練場次', '部門', '工號', '姓名', '測驗分數', '是否及格'];
+                const rows = list.map(r => [
+                    r.timestamp,
+                    r.sessionTitle,
+                    r.empDept,
+                    r.empId,
+                    r.empName,
+                    r.score,
+                    r.passed ? '及格' : '未及格'
+                ]);
+
+                const escapeCsv = (val) => `"${String(val ?? '').replace(/"/g, '""')}"`;
+                const csvContent = '\uFEFF' + [header, ...rows].map(row => row.map(escapeCsv).join(',')).join('\n');
+
+                const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
+                const url = URL.createObjectURL(blob);
+                const a = document.createElement('a');
+                const today = new Date().toISOString().slice(0, 10);
+                a.href = url;
+                a.download = `教育訓練簽到與測驗報表_${today}.csv`;
+                document.body.appendChild(a);
+                a.click();
+                document.body.removeChild(a);
+                URL.revokeObjectURL(url);
+                showToast(`已匯出 ${list.length} 筆簽到測驗報表`, 'success');
+            }
+
+            // --- ④ 學員網址、標準 QR Code 與系統設定 ---
+            function getCleanTraineeUrl() {
+                const url = new URL(window.location.href);
+                url.searchParams.delete('mode');
+                url.hash = '';
+                const includeSync = document.getElementById('include-sync-hash-toggle')?.checked ?? true;
+                if (includeSync) {
+                    try {
+                        const encoded = encodeSyncSnapshot(buildSyncPayloadObject());
+                        if (encoded && encoded.length < 180000) {
+                            url.hash = `sync=${encoded}`;
+                        }
+                    } catch (err) {
+                        console.warn('產生 #sync 快照失敗：', err);
+                    }
+                }
+                return url.toString();
+            }
+
+            function refreshShareLinkAndQr() {
+                const cleanUrl = getCleanTraineeUrl();
+                const urlInput = document.getElementById('trainee-clean-url');
+                if (urlInput) urlInput.value = cleanUrl;
+                renderQrCode(cleanUrl);
+            }
+
+            function renderQrCode(urlText) {
+                const box = document.getElementById('qrcode-box');
+                if (!box) return;
+                box.innerHTML = '';
+
+                if (typeof QRCode !== 'undefined') {
+                    try {
+                        new QRCode(box, {
+                            text: urlText,
+                            width: 164,
+                            height: 164,
+                            colorDark: '#283030',
+                            colorLight: '#FFFFFF',
+                            correctLevel: QRCode.CorrectLevel.L
+                        });
+                    } catch (_) {
+                        // 若網址因資料過長超出 QR Code 容量，自動改用不帶 #sync 的乾淨網址產生 QR Code
+                        const fallbackUrl = new URL(window.location.href);
+                        fallbackUrl.searchParams.delete('mode');
+                        fallbackUrl.hash = '';
+                        new QRCode(box, {
+                            text: fallbackUrl.toString(),
+                            width: 164,
+                            height: 164,
+                            colorDark: '#283030',
+                            colorLight: '#FFFFFF',
+                            correctLevel: QRCode.CorrectLevel.M
+                        });
+                    }
+                } else {
+                    box.innerHTML = `<p class="text-[11px] text-milk-muted text-center p-2">請複製左側網址分享給學員</p>`;
+                }
+            }
+
+            function downloadQrCodeImage() {
+                const box = document.getElementById('qrcode-box');
+                const canvas = box?.querySelector('canvas');
+                const img = box?.querySelector('img');
+                const dataUrl = canvas ? canvas.toDataURL('image/png') : (img ? img.src : null);
+
+                if (!dataUrl) {
+                    showToast('尚未產生 QR Code 圖片', 'error');
+                    return;
+                }
+                const a = document.createElement('a');
+                a.href = dataUrl;
+                a.download = '員工教育訓練簽到_QRCode.png';
+                document.body.appendChild(a);
+                a.click();
+                document.body.removeChild(a);
+                showToast('已下載 QR Code PNG 圖檔', 'success');
+            }
+
+            function renderShareAndSettingsTab() {
+                const currentInput = document.getElementById('current-pin-input');
+                const pinInput = document.getElementById('setting-pin-input');
+                if (currentInput) currentInput.value = '';
+                if (pinInput) pinInput.value = '';
+
+                const warnEl = document.getElementById('environment-url-warning');
+                if (warnEl) {
+                    if (window.location.protocol === 'file:') {
+                        warnEl.textContent = '目前為本機檔案（file://），外部手機無法直接掃描連線。請將此 index.html 上傳至 GitHub Pages 後再產生 QR Code。';
+                    } else {
+                        warnEl.textContent = '勾選上方 #sync 快照後，您在此後台修改的所有場次與測驗題目都會直接編碼進學員網址與 QR Code 中，手機掃碼即可作答最新題目。';
+                    }
+                }
+
+                refreshShareLinkAndQr();
+            }
+
+            function copyEmbeddedDefaultSnippet() {
+                const snippet = [
+                    'const DEFAULT_SESSIONS = ' + JSON.stringify(state.sessions, null, 4) + ';',
+                    '',
+                    'const DEFAULT_EMPLOYEES = ' + JSON.stringify(state.employees, null, 4) + ';'
+                ].join('\n');
+
+                if (copyTextFallback(snippet)) {
+                    showToast('已複製最新內建資料程式碼，可貼回 index.html', 'success');
+                } else {
+                    showToast('複製失敗，請改用「匯出資料備份 (.json)」', 'error');
+                }
+            }
+
+            function exportBackupJson() {
+                const payload = {
+                    exportedAt: formatNowTimestamp(),
+                    sessions: state.sessions,
+                    employees: state.employees,
+                    records: state.records
+                };
+                const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json;charset=utf-8;' });
+                const url = URL.createObjectURL(blob);
+                const a = document.createElement('a');
+                a.href = url;
+                a.download = `教育訓練系統完整備份_${new Date().toISOString().slice(0, 10)}.json`;
+                document.body.appendChild(a);
+                a.click();
+                document.body.removeChild(a);
+                URL.revokeObjectURL(url);
+                showToast('已匯出系統資料備份 (.json)', 'success');
+            }
+
+            function saveNewAdminPin(event) {
+                event.preventDefault();
+                const currentPin = (document.getElementById('current-pin-input')?.value || '').trim();
+                const nextPin = (document.getElementById('setting-pin-input')?.value || '').trim();
+
+                if (!currentPin || currentPin !== state.adminPin) {
+                    showToast('舊 PIN 碼驗證失敗，請重新確認', 'error');
+                    return;
+                }
+                if (!nextPin) {
+                    showToast('請輸入新的 PIN 碼', 'error');
+                    return;
+                }
+
+                state.adminPin = nextPin;
+                saveAllData(true, '更新管理員 PIN 碼');
+                document.getElementById('current-pin-input').value = '';
+                document.getElementById('setting-pin-input').value = '';
+                showToast('管理員 PIN 碼已更新', 'success');
+            }
+
+            // =========================================================
+            // 7. 統一綁定所有 DOM 事件（確保零報錯、穩定運作）
+            // =========================================================
+            function bindAllEvents() {
+                // 頁尾人資後台按鈕 & PIN 碼視窗
+                document.getElementById('btn-open-admin-pin')?.addEventListener('click', openAdminPinModal);
+                document.getElementById('btn-pin-cancel')?.addEventListener('click', () => closeModalById('admin-pin-modal'));
+                document.getElementById('form-admin-pin')?.addEventListener('submit', handlePinFormSubmit);
+
+                // 頂部導覽操作
+                document.getElementById('btn-force-sync')?.addEventListener('click', () => {
+                    saveAllData(true, '人資手動觸發同步');
+                    notifyFrontEndSynced('已同步最新場次與題庫');
+                    showToast(`已立即同步最新場次與題庫 (${formatShortTime()})`, 'success');
+                });
+                document.getElementById('btn-switch-front')?.addEventListener('click', () => {
+                    loadAllData();
+                    state.currentView = 'front';
+                    applyModeVisibility();
+                    notifyFrontEndSynced('已載入最新場次與題庫');
+                });
+                document.getElementById('btn-lock-admin')?.addEventListener('click', lockAdminMode);
+
+                // 通用關閉 Modal 按鈕
+                document.querySelectorAll('[data-close-modal]').forEach(btn => {
+                    btn.addEventListener('click', () => {
+                        const targetId = btn.getAttribute('data-close-modal');
+                        if (targetId) closeModalById(targetId);
+                    });
+                });
+
+                // 確認對話框按鈕
+                document.getElementById('btn-confirm-cancel')?.addEventListener('click', () => {
+                    state.confirmCallback = null;
+                    closeModalById('modal-confirm');
+                });
+                document.getElementById('btn-confirm-ok')?.addEventListener('click', () => {
+                    const cb = state.confirmCallback;
+                    state.confirmCallback = null;
+                    closeModalById('modal-confirm');
+                    if (cb) cb();
+                });
+
+                // 學員前台步驟 1~4 互動
+                document.getElementById('front-sessions-container')?.addEventListener('click', (e) => {
+                    const card = e.target.closest('[data-select-session]');
+                    if (!card) return;
+                    state.front.selectedSessionId = card.getAttribute('data-select-session');
+                    renderFrontSessions();
+                });
+                document.getElementById('front-next-1')?.addEventListener('click', () => goFrontStep(2));
+                document.getElementById('btn-back-step-1')?.addEventListener('click', () => goFrontStep(1));
+                document.getElementById('btn-step2-prev')?.addEventListener('click', () => goFrontStep(1));
+                document.getElementById('front-next-2')?.addEventListener('click', () => goFrontStep(3));
+                document.getElementById('btn-step3-prev')?.addEventListener('click', () => goFrontStep(2));
+
+                document.getElementById('front-emp-id-input')?.addEventListener('input', () => handleEmployeeLookup(false));
+                document.getElementById('btn-emp-lookup')?.addEventListener('click', () => handleEmployeeLookup(true));
+                document.getElementById('front-identity-confirm')?.addEventListener('change', updateStep2NextButton);
+
+                document.querySelectorAll('[data-sample-emp]').forEach(btn => {
+                    btn.addEventListener('click', () => {
+                        const empId = btn.getAttribute('data-sample-emp');
+                        document.getElementById('front-emp-id-input').value = empId;
+                        handleEmployeeLookup(true);
+                    });
+                });
+
+                document.getElementById('front-quiz-questions')?.addEventListener('change', (e) => {
+                    if (e.target.classList.contains('quiz-radio-input')) {
+                        updateQuizProgress();
+                    }
+                });
+                document.getElementById('front-quiz-form')?.addEventListener('submit', submitFrontQuiz);
+
+                document.getElementById('btn-retry-front-quiz')?.addEventListener('click', () => {
+                    state.front.step = 3;
+                    renderFrontPanel();
+                    window.scrollTo({ top: 0, behavior: 'smooth' });
+                });
+                document.getElementById('btn-reset-front-start')?.addEventListener('click', () => {
+                    state.front.step = 1;
+                    state.front.verifiedEmployee = null;
+                    state.front.lastResult = null;
+                    document.getElementById('front-emp-id-input').value = '';
+                    renderFrontPanel();
+                    window.scrollTo({ top: 0, behavior: 'smooth' });
+                });
+
+                // 後台四大頁籤切換
+                document.querySelectorAll('[data-admin-tab]').forEach(btn => {
+                    btn.addEventListener('click', () => {
+                        switchAdminTab(btn.getAttribute('data-admin-tab'));
+                    });
+                });
+
+                // 後台分頁①：場次與題庫
+                document.getElementById('form-add-session')?.addEventListener('submit', handleAddSession);
+                document.getElementById('form-edit-session')?.addEventListener('submit', submitEditSession);
+                document.getElementById('form-edit-session')?.addEventListener('input', () => {
+                    const pill = document.getElementById('edit-sess-dirty-pill');
+                    if (pill) {
+                        pill.className = 'px-2.5 py-1 rounded-full text-[11px] font-bold bg-earth-warnBg text-earth-warn shrink-0';
+                        pill.textContent = '● 尚未儲存變更';
+                    }
+                });
+
+                document.getElementById('admin-session-list')?.addEventListener('click', (e) => {
+                    const toggleBtn = e.target.closest('[data-toggle-session]');
+                    if (toggleBtn) {
+                        e.stopPropagation();
+                        const id = toggleBtn.getAttribute('data-toggle-session');
+                        const sess = state.sessions.find(s => s.id === id);
+                        if (!sess) return;
+                        sess.active = !sess.active;
+                        state.justUpdatedSessionId = sess.id;
+                        saveAllData(true, `切換場次狀態：${sess.title}`);
+                        renderAdminSessionList();
+                        showSessionUpdateBanner(sess.title);
+                        showToast(sess.active ? '已開放該場次簽到' : '已關閉該場次簽到', 'info');
+                        return;
+                    }
+
+                    const editBtn = e.target.closest('[data-open-edit-session]');
+                    if (editBtn) {
+                        e.stopPropagation();
+                        openEditSessionModal(editBtn.getAttribute('data-open-edit-session'));
+                        return;
+                    }
+
+                    const delBtn = e.target.closest('[data-delete-session]');
+                    if (delBtn) {
+                        e.stopPropagation();
+                        const id = delBtn.getAttribute('data-delete-session');
+                        openConfirmModal('刪除場次', '確定要刪除此訓練場次與其題庫嗎？', () => {
+                            state.sessions = state.sessions.filter(s => s.id !== id);
+                            if (state.editingSessionId === id) {
+                                state.editingSessionId = state.sessions.length > 0 ? state.sessions[0].id : null;
+                            }
+                            saveAllData(true, '刪除場次');
+                            renderAdminSessionList();
+                            renderAdminQuestionList();
+                            showToast('場次已刪除並同步', 'info');
+                        });
+                        return;
+                    }
+
+                    const card = e.target.closest('[data-edit-select-session]');
+                    if (card) {
+                        state.editingSessionId = card.getAttribute('data-edit-select-session');
+                        renderAdminSessionList();
+                        renderAdminQuestionList();
+                    }
+                });
+
+                document.getElementById('add-question-form')?.addEventListener('submit', handleAddQuestion);
+                document.getElementById('form-edit-question')?.addEventListener('submit', submitEditQuestion);
+                document.getElementById('form-edit-question')?.addEventListener('input', () => {
+                    const pill = document.getElementById('edit-q-dirty-pill');
+                    if (pill) {
+                        pill.className = 'px-2.5 py-1 rounded-full text-[11px] font-bold bg-earth-warnBg text-earth-warn';
+                        pill.textContent = '● 尚未儲存變更';
+                    }
+                });
+
+                document.getElementById('admin-question-list')?.addEventListener('click', (e) => {
+                    const editBtn = e.target.closest('[data-edit-q-id]');
+                    if (editBtn) {
+                        openEditQuestionModal(editBtn.getAttribute('data-edit-q-sess'), editBtn.getAttribute('data-edit-q-id'));
+                        return;
+                    }
+                    const delBtn = e.target.closest('[data-del-q-id]');
+                    if (delBtn) {
+                        const sessId = delBtn.getAttribute('data-del-q-sess');
+                        const qId = delBtn.getAttribute('data-del-q-id');
+                        const sess = state.sessions.find(s => s.id === sessId);
+                        if (!sess) return;
+                        sess.questions = sess.questions.filter(q => q.id !== qId);
+                        saveAllData(true, `刪除題目：${sess.title}`);
+                        renderAdminSessionList();
+                        renderAdminQuestionList();
+                        showSessionUpdateBanner(sess.title);
+                        showToast('已刪除題目並同步', 'info');
+                    }
+                });
+
+                // 後台分頁②：員工名冊
+                document.getElementById('form-add-single-emp')?.addEventListener('submit', handleAddSingleEmployee);
+                document.getElementById('form-edit-employee')?.addEventListener('submit', submitEditEmployee);
+                document.getElementById('btn-download-sample-csv')?.addEventListener('click', downloadSampleCsvTemplate);
+                document.getElementById('emp-file-input')?.addEventListener('change', handleEmployeeFileUpload);
+                document.getElementById('emp-order-select')?.addEventListener('change', updateImportPreview);
+                document.getElementById('emp-paste-textarea')?.addEventListener('input', updateImportPreview);
+                document.getElementById('btn-clear-import-draft')?.addEventListener('click', clearImportDraft);
+                document.getElementById('btn-confirm-import-emp')?.addEventListener('click', confirmImportEmployees);
+                document.getElementById('emp-filter-input')?.addEventListener('input', renderEmployeeList);
+
+                document.getElementById('admin-emp-tbody')?.addEventListener('click', (e) => {
+                    const editBtn = e.target.closest('[data-edit-emp]');
+                    if (editBtn) {
+                        openEditEmployeeModal(editBtn.getAttribute('data-edit-emp'));
+                        return;
+                    }
+                    const delBtn = e.target.closest('[data-del-emp]');
+                    if (delBtn) {
+                        deleteEmployeeById(delBtn.getAttribute('data-del-emp'));
+                    }
+                });
+
+                // 後台分頁③：簽到測驗報表
+                document.getElementById('record-filter-session')?.addEventListener('change', renderRecordsList);
+                document.getElementById('record-filter-keyword')?.addEventListener('input', renderRecordsList);
+                document.getElementById('btn-export-records-csv')?.addEventListener('click', exportRecordsCsv);
+                document.getElementById('form-edit-record')?.addEventListener('submit', submitEditRecord);
+
+                document.getElementById('admin-records-tbody')?.addEventListener('click', (e) => {
+                    const editBtn = e.target.closest('[data-edit-rec]');
+                    if (editBtn) {
+                        openEditRecordModal(editBtn.getAttribute('data-edit-rec'));
+                        return;
+                    }
+                    const delBtn = e.target.closest('[data-del-rec]');
+                    if (delBtn) {
+                        deleteRecordById(delBtn.getAttribute('data-del-rec'));
+                    }
+                });
+
+                // 後台分頁④：分享連結、QR Code 與設定
+                document.getElementById('include-sync-hash-toggle')?.addEventListener('change', refreshShareLinkAndQr);
+                document.getElementById('btn-copy-trainee-url')?.addEventListener('click', () => {
+                    refreshShareLinkAndQr();
+                    const url = getCleanTraineeUrl();
+                    if (copyTextFallback(url)) {
+                        showToast('已複製含最新同步題庫的學員網址', 'success');
+                    } else {
+                        showToast('請手動選取網址並複製', 'info');
+                    }
+                });
+
+                const openPreviewFn = () => {
+                    const url = new URL(getCleanTraineeUrl());
+                    url.searchParams.set('mode', 'trainee');
+                    window.open(url.toString(), '_blank', 'noopener,noreferrer');
+                };
+                document.getElementById('btn-open-trainee-preview')?.addEventListener('click', openPreviewFn);
+                document.getElementById('btn-banner-preview')?.addEventListener('click', openPreviewFn);
+                document.getElementById('btn-download-qr')?.addEventListener('click', downloadQrCodeImage);
+                document.getElementById('btn-copy-embedded-snippet')?.addEventListener('click', copyEmbeddedDefaultSnippet);
+                document.getElementById('btn-export-json')?.addEventListener('click', exportBackupJson);
+                document.getElementById('form-update-pin')?.addEventListener('submit', saveNewAdminPin);
+
+                document.getElementById('btn-reset-defaults')?.addEventListener('click', () => {
+                    openConfirmModal(
+                        '重設預設範例資料',
+                        '確定要還原為系統預設的場次、員工名冊與簽到紀錄嗎？目前自訂資料將被取代。',
+                        () => {
+                            state.sessions = JSON.parse(JSON.stringify(DEFAULT_SESSIONS));
+                            state.employees = JSON.parse(JSON.stringify(DEFAULT_EMPLOYEES));
+                            state.records = JSON.parse(JSON.stringify(DEFAULT_RECORDS));
+                            state.adminPin = DEFAULT_PIN;
+                            state.editingSessionId = state.sessions[0]?.id || null;
+                            saveAllData(true, '重設預設範例資料');
+                            renderAdminPanel();
+                            showToast('已重設為預設範例資料並同步', 'success');
+                        }
+                    );
+                });
+            }
+
+            // =========================================================
+            // 8. 應用程式啟動入口
+            // =========================================================
+            function initApp() {
+                loadAllData();
+                setupRealtimeSync();
+                bindAllEvents();
+
+                const todayInput = document.getElementById('new-sess-date');
+                if (todayInput && !todayInput.value) {
+                    todayInput.value = new Date().toISOString().slice(0, 10);
+                }
+
+                const initialMode = checkUrlModeTrigger();
+                if (initialMode === 'admin') {
+                    state.isAdminUnlocked = true;
+                    state.currentView = 'admin';
+                } else {
+                    state.currentView = 'front';
+                    if (extractHashSyncPayload()) {
+                        notifyFrontEndSynced('已載入最新同步場次與題庫');
+                    }
+                }
+
+                applyModeVisibility();
+            }
+
+            if (document.readyState === 'loading') {
+                document.addEventListener('DOMContentLoaded', initApp);
+            } else {
+                initApp();
+            }
+        })();
+    </script>
+</body>
+</html>
